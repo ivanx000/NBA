@@ -321,8 +321,23 @@ Notes:
 - GitHub ran every scheduled workflow in this repo 5–11 hours late from 2026-11-16 to 11-21 and skipped most hourly slots (about two `daily` runs a day), so the first publish of each day landed around 4:45–6:20 PM ET, and the first evening refresh (11-21) only ran by hand at 19:44. Manual dispatches start at once, hence the Vercel Schedules.
 - The `current_player_projections` view selects `p.*`, which Postgres expands at creation, so the migration has to recreate it to show the new column.
 
+## Phase 16: Season simulator
+Plan: 10,000 Monte Carlo seasons each morning from Elo (today's games at the published model probability), through the play-in and the Finals; a new `/odds` page (the user's choices, Nov 2026). Method: `docs/ML_PLAN.md` section 6b.
+- [x] Simulator (`ml/src/tipoff/simulate/`): hot Elo ratings, missing Cup games vs a league-average opponent, simplified NBA tiebreakers, play-in and best-of-seven bracket; `features/elo.py` gains `current_ratings` and `season_home_adv`
+- [x] Tests (`tests/test_simulate.py`): tiebreakers, bracket shape, sums, seeded determinism, no future results, overrides, missing games
+- [x] Backtest 2021-22..2024-25 (`tipoff simulate --backtest`, MLflow, `ml/reports/season_sim_validation.md`): hot chosen over cold and the flat baseline
+- [x] One-time test on 2025-26 (`ml/reports/season_sim_test_2025-26.md`): mixed, reported as is
+- [x] `season_odds` table (migration `0005_season_odds`), `publish/odds.py`, `tipoff simulate`, `tipoff backfill --what odds`, a daily-job step that never blocks predictions
+- [x] `/odds` page (nav: Season odds), `lib/odds.ts` + tests, docs page `season-odds.mdx`
+- [ ] Deploy: prod migration `0005`, code pushed, `tipoff backfill --what odds --target prod`, then check the next cloud run writes a new day
+
+Notes:
+- The simulation takes about a second (10,000 seasons, ~950 games left), so the backtest (72 runs at 4,000 seasons) takes about 20 s and the season's backfill about a minute.
+- Cold (no in-season updates) is overconfident: on the top 6 it scored worse than the flat standings-only baseline. Hot fixed that.
+- On the 2025-26 test, hot lost to the flat baseline on making the playoffs (0.116 vs 0.102) and on the title (0.036 vs 0.031) but won on the top 6 and the conference finals. Elo past today is the obvious weak spot (no injuries, trades or rest); a later version could blend in the game model's view of each team.
+- `season_odds` is reflected in `publish/odds.py`, not in `tipoff.db.tables()`, so a database without the migration only fails the odds step (caught), never the predictions.
+
 ## Later ideas
 - Predicted final score / spread (regression model)
 - Live in-game win probability using play-by-play from cdn.nba.com
 - Team pages with model rating over time
-- Playoff series simulator (Monte Carlo over game probabilities)

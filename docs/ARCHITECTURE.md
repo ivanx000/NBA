@@ -35,7 +35,7 @@
 | Time | Where | Job | What it does |
 |---|---|---|---|
 | ~06:07 | GitHub Actions | `schedule-sync` | `tipoff sync --target prod`: upserts the whole current season's games from the cdn schedule (which also carries final scores) |
-| 09:05 and 12:05 (Vercel Schedules), plus GitHub's hourly ~09:07–18:07 as a backstop | GitHub Actions, started by Vercel | `daily` → `tipoff daily --cloud --target prod --if-needed` | pull staged history + champions from `pipeline_state` → cdn.nba.com box scores for newly finished games → incremental stage → push history back → sync → the official injury report as of 09:00 ET (staged and pushed) → predict today and project its players → publish both → fill projected players' actual lines → freshness check. The player steps run after the game predictions are out and never stop the job; neither does a missing injury report (predictions go out without it). Exits immediately once today is published |
+| 09:05 and 12:05 (Vercel Schedules), plus GitHub's hourly ~09:07–18:07 as a backstop | GitHub Actions, started by Vercel | `daily` → `tipoff daily --cloud --target prod --if-needed` | pull staged history + champions from `pipeline_state` → cdn.nba.com box scores for newly finished games → incremental stage → push history back → sync → the official injury report as of 09:00 ET (staged and pushed) → predict today and project its players → publish both → fill projected players' actual lines → box scores → season odds (`tipoff simulate`: 10,000 simulations of the rest of the season, today's games at the published probabilities) → freshness check. The player, box-score and odds steps run after the game predictions are out and never stop the job; neither does a missing injury report (predictions go out without it). Exits immediately once today is published |
 | 17:50 (Vercel Schedule), plus GitHub's ~17:52 and ~18:52 as a backstop | GitHub Actions, started by Vercel | `daily` → `tipoff daily --cloud --target prod --refresh` | the evening refresh: once the 17:45 ET injury report snapshot is due, stage it, re-predict today's games and players and re-publish the ones that haven't started (the pregame guard keeps started games untouched). Once a day: a later run, or a day with no evening report, does nothing |
 | 09:30, retried hourly to 18:30, and at login | Local launchd agent (`ml/scripts/daily.sh`), **fallback** | `tipoff daily --target prod --if-needed` | same job using stats.nba.com; only acts if the cloud run hasn't published. **Uninstalled 2026-11-20** after six clean cloud days; `ml/scripts/install_launchd.sh` reinstalls it if the cloud job ever needs a backup |
 | 10:40 (Vercel Schedule), plus GitHub's ~10:37 | GitHub Actions, started by Vercel | `freshness-check` | syncs, then fails (GitHub emails) if any of today's games lacks a live prediction |
@@ -99,6 +99,7 @@ GitHub cron runs in UTC, so Actions times drift by an hour with DST (shown for E
 │   │   ├── page.tsx                      # home (server: fetch slate) → <HomeExperience/>
 │   │   ├── how-it-works/page.tsx         # static scroll story (content in lib/story.ts)
 │   │   ├── performance/page.tsx
+│   │   ├── odds/page.tsx                 # season odds (season_odds)
 │   │   ├── docs/[[...slug]]/page.tsx     # MDX
 │   │   ├── game/[id]/page.tsx (+ opengraph-image.tsx)
 │   ├── components/
@@ -223,6 +224,21 @@ create table player_game_stats (
   oreb int, dreb int, ast int, stl int, blk int, tov int, pf int,
   primary key (game_id, player_id)
 );
+
+-- Season odds (migration 0005_season_odds): one row per team per day from the season simulator
+-- (ml/src/tipoff/simulate), written by `tipoff simulate` (part of the daily job). History is kept.
+create table season_odds (
+  season text, as_of date, team_id int references teams,
+  wins_now int, losses_now int,        -- record before as_of
+  wins_mean real, losses_mean real, wins_p10 real, wins_p90 real,
+  seed_probs real[],                   -- chance of each conference seed 1..15
+  top6_prob real, playin_prob real, playoff_prob real, round2_prob real,
+  conf_finals_prob real, finals_prob real, title_prob real,
+  rating real,                         -- Elo going into as_of
+  n_sims int, method text,             -- e.g. elo-hot-v1
+  created_at timestamptz default now(),
+  primary key (season, as_of, team_id)
+);
 ```
 
 **Integrity rules**
@@ -239,6 +255,7 @@ Next.js 16 with **Cache Components** (`cacheComponents: true`): route-segment `r
 - `getSlate(today)` (`lib/db/queries.ts`) is a `'use cache'` function with `cacheLife('minutes')` (stale 5 min, revalidate 1 min). It wraps `fetchSlate(db, today)`, a plain function that the tests run against Postgres. It returns today's games in tip-off order and, only when today has none, the closest later day with games (`next`), with `current_game_predictions` (live beats backfill). It also loads the season's finished regular-season games before that day and works out each team's numbers (`lib/team-stats.ts`: record, home/away, last 10, streak, points for/against, margin, rest) and the season series, so the results screen needs no extra request. Advanced stats come with it (`advancedFor`): one query sums every team's box scores (and its opponents') this season before the day, one sums the projected players' (with their teams' totals in those games, for usage, and their last 5); `lib/advanced-stats.ts` turns the sums into ratings, pace, the Four Factors, league ranks, true shooting, usage and per-36. `fetchGameDetail` does the same for one game. Each game also carries its projected player lines from `current_player_projections` (one whole set per game, split by team, most projected minutes first; `lib/players.ts`). Past days are never returned.
 - `/docs/[[...slug]]` imports `web/content/docs/{slug}.mdx` (`@next/mdx`; `mdx-components.tsx` maps links and adds `<Diagram>`), prerendered for every page in `lib/docs.ts` (`DOC_SECTIONS`, the single list behind the sidebar, static params and previous/next). "On this page" comes from `docToc(slug)`, which reads the MDX source's headings (cached for good).
 - `/performance` reads `getGradedSeasons()` (cached, `cacheLife('hours')`, after `await connection()` so the page renders per request and CI builds need no database): every finished regular-season game with its `current_game_predictions` row, by season. `lib/performance.ts` turns a season into a summary (metrics vs Elo and the home-team baseline, rolling accuracy, calibration, best and worst calls, the last 150 picks) that a client component charts with Recharts.
+- `/odds` reads `getSeasonOdds()` (cached, `cacheLife('hours')`, after `await connection()`): the newest `season_odds` day, the day about a week earlier (the change column) and every day's playoff and title chances this season (the trend chart). `lib/odds.ts` formats and sorts; a client component draws both conference tables and the chart.
 - `/game/[id]` reads `getGameDetail(id)` (cached, `cacheLife('minutes')`; wraps `fetchGameDetail`): the game for any day (with its player lines and, once final, their real numbers), plus each team's last 10 results and the season series, from the same finished-games query. The page reads `params` inside `<Suspense>` (no `generateStaticParams`), and `generateMetadata` and `opengraph-image.tsx` use the same cached call.
 - DB driver (`lib/db/client.ts`, server-only): Neon's HTTP driver for `*.neon.tech` URLs, node-postgres otherwise (local Docker, CI).
 - Env: `next.config.ts` loads the repo-root `.env` with `@next/env` (`forceReload`, because Next has already cached `web/`'s env by then). Vercel sets `DATABASE_URL` itself.

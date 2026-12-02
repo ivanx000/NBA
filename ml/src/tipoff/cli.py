@@ -10,7 +10,7 @@ import typer
 from sqlalchemy.exc import SQLAlchemyError
 
 from tipoff import __version__
-from tipoff.config import CURRENT_SEASON, WARMUP_SEASON
+from tipoff.config import CURRENT_SEASON, TEST_SEASON, WARMUP_SEASON
 
 app = typer.Typer(
     name="tipoff",
@@ -411,6 +411,7 @@ def publish(date_: DateOpt = "today", target: TargetOpt = DbTarget.dev) -> None:
 class BackfillWhat(StrEnum):
     games = "games"
     players = "players"
+    odds = "odds"
 
 
 @app.command()
@@ -426,6 +427,17 @@ def backfill(
     from tipoff.db import get_engine
 
     engine = get_engine(target.value)
+    if what is BackfillWhat.odds:
+        from tipoff.db import today_et
+        from tipoff.publish.odds import load_inputs, publish_odds, season_days, simulate_day
+
+        inputs = load_inputs()
+        days = season_days(inputs, today_et())
+        for day in days:
+            publish_odds(engine, simulate_day(engine, day, inputs))
+        typer.echo(f"backfill: season odds for {len(days)} days ({days[0]}..{days[-1]}) "
+                   f"written to {target.value}")  # fmt: skip
+        return
     if what is BackfillWhat.players:
         from tipoff.models.train_player import load_player_champion
         from tipoff.predict.players import backfill_projections, save
@@ -449,6 +461,69 @@ def backfill(
     save(preds, "backfill")
     res = do_publish(engine, preds)
     typer.echo(f"backfill: {res.written} predictions ({version}) written to {target.value}")
+
+
+@app.command()
+def simulate(
+    date_: DateOpt = "today",
+    sims: Annotated[int, typer.Option(help="Simulated seasons.")] = 10_000,
+    target: TargetOpt = DbTarget.dev,
+    backtest: Annotated[
+        bool, typer.Option(help="Score the simulator on 2021-22..2024-25 and log to MLflow.")
+    ] = False,
+    test: Annotated[
+        bool, typer.Option(help=f"The one-time look at {TEST_SEASON} (after --backtest).")
+    ] = False,
+    force_retest: Annotated[bool, typer.Option(help="Re-run --test (new major version).")] = False,
+) -> None:
+    """Season odds: simulate the rest of the season and write season_odds (safe in CI)."""
+    if backtest or test:
+        _simulate_eval(backtest, test, force_retest)
+        return
+    from tipoff.db import get_engine
+    from tipoff.publish.odds import load_inputs, publish_odds, simulate_day
+    from tipoff.simulate.season import SimConfig
+
+    day = _day(date_)
+    engine = get_engine(target.value)
+    out = simulate_day(engine, day, load_inputs(), SimConfig(n_sims=sims))
+    n = publish_odds(engine, out)
+    a = out.attrs
+    top = out.sort_values("title_prob", ascending=False).iloc[0]
+    typer.echo(f"simulate: {n} team rows for {day} ({a['method']}, {a['n_sims']:,} sims, "
+               f"{a['remaining_games']} games left, {a['missing_games']} unscheduled, "
+               f"{a['overrides']} from today's predictions; title favorite {int(top.team_id)} "
+               f"{top.title_prob:.1%}) written to {target.value}")  # fmt: skip
+
+
+def _simulate_eval(backtest: bool, test: bool, force_retest: bool) -> None:
+    import mlflow
+    import pandas as pd
+
+    from tipoff.config import STAGED_DIR
+    from tipoff.models.train_baselines import setup_mlflow
+    from tipoff.simulate import backtest as bt
+    from tipoff.simulate.season import SimConfig
+
+    history = pd.read_parquet(STAGED_DIR / "games.parquet")
+    chosen = "hot" if SimConfig().hot else "cold"
+    if backtest:
+        preds = bt.run(history)
+        res = bt.report(preds)
+        chosen = res["chosen"]
+        setup_mlflow()
+        for name, row in res["pooled"].set_index("config").iterrows():
+            with mlflow.start_run(run_name=f"season sim backtest: {name}"):
+                mlflow.set_tags({"kind": "season-sim", "phase": "16"})
+                mlflow.log_params({"config": name, "n_sims": bt.CONFIGS[name].n_sims,
+                                   "seasons": ",".join(bt.BACKTEST_SEASONS),
+                                   "chosen": name == chosen})  # fmt: skip
+                mlflow.log_metrics({k: float(v) for k, v in row.items()})
+        typer.echo(f"backtest: chosen {chosen}; report in ml/reports/season_sim_validation.md\n"
+                   + res["pooled"].round(4).to_string(index=False))  # fmt: skip
+    if test:
+        pooled = bt.evaluate_test_season(history, chosen, force=force_retest)
+        typer.echo(f"test {TEST_SEASON}:\n" + pooled.round(4).to_string(index=False))
 
 
 @app.command()
@@ -531,7 +606,8 @@ def daily(
     ] = False,
 ) -> None:
     """The daily job: new results -> stage -> sync -> predict and project today (ET) ->
-    publish -> fill projected players' actual lines -> box scores for the advanced stats."""
+    publish -> fill projected players' actual lines -> box scores for the advanced stats ->
+    season odds."""
     from tipoff.db import get_engine, today_et
     from tipoff.publish.freshness import missing_predictions
 
@@ -566,6 +642,12 @@ def daily(
     except SQLAlchemyError as e:
         typer.echo(f"stats: failed ({type(e).__name__}); game predictions are unaffected",
                    err=True)  # fmt: skip
+    try:
+        simulate(date_=day.isoformat(), sims=10_000, target=target, backtest=False, test=False,
+                 force_retest=False)  # fmt: skip
+    except (SQLAlchemyError, OSError, KeyError, ValueError) as e:
+        typer.echo(f"simulate: failed ({type(e).__name__}: {e}); game predictions are "
+                   "unaffected", err=True)  # fmt: skip
     freshness_check(date_=day.isoformat(), target=target, upcoming_only=True)
 
 

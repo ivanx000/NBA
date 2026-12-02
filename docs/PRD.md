@@ -75,12 +75,13 @@ No panel: the camera holds the viewed player close (upper body), and the stats s
 
 ### 3.4 Other pages (nav bar)
 
-Top nav: **Predict** (home) · **How it works** · **Model performance** · **Docs** · GitHub icon link.
+Top nav: **Predict** (home) · **How it works** · **Model performance** · **Season odds** · **Docs** · GitHub icon link.
 
 | Route | Audience | Content |
 |---|---|---|
 | `/how-it-works` | Casual fans | Scroll-driven visual explainer: data → features → model → prediction → animation. No code, plain language, small illustrations or animated diagrams. |
 | `/performance` | Everyone | The model's report card: season accuracy vs baselines, a rolling accuracy chart, a calibration chart, log loss and Brier score, the best and worst calls, a recent predictions table. |
+| `/odds` | Everyone | Season odds from 10,000 simulations of the rest of the season, updated each morning: both conferences' tables (record, projected record with an 80% range, the chance of every seed, the play-in, the playoffs, the conference finals and the title, and the change over a week) and one team's playoff and title chances over the season. |
 | `/docs` + `/docs/[slug]` | Technical | MDX docs: architecture, data pipeline, features, leakage prevention, models and experiments, evaluation, MLOps, 3D asset pipeline, tech stack. Sidebar nav. |
 | `/game/[id]` | Stats-curious | Static full breakdown of one game: everything in the overlay plus full player tables, team recent form charts, and head-to-head. Shareable, with an OG image. |
 | `/teams/[abbr]` | (v1.1, optional) | A team's predicted vs actual results this season, and how the model rates them over time. |

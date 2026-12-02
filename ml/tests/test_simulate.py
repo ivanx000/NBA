@@ -1,0 +1,220 @@
+"""Season simulator: tiebreakers, the bracket, and simulate_season on a synthetic 30-team league."""
+
+from __future__ import annotations
+
+from datetime import date
+from itertools import pairwise, permutations
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from tipoff.features.elo import EloParams
+from tipoff.simulate import bracket
+from tipoff.simulate.season import League, SimConfig, simulate_season
+from tipoff.simulate.tiebreak import break_tie, rank
+
+PARAMS = EloParams(k=15, home_adv=60, hfa_mode="fixed", carryover=0.6, mov=True)
+
+
+# --- tiebreakers -------------------------------------------------------------------------------
+
+
+def _h2h(n: int, wins: dict[tuple[int, int], int]) -> list[list[int]]:
+    m = [[0] * n for _ in range(n)]
+    for (a, b), w in wins.items():
+        m[a][b] = w
+    return m
+
+
+def test_rank_orders_by_wins():
+    wins = [10, 30, 20]
+    assert rank([0, 1, 2], wins, _h2h(3, {}), [0, 0, 0], [False] * 3, [0.1, 0.2, 0.3]) == [1, 2, 0]
+
+
+def test_two_way_tie_goes_to_head_to_head_first():
+    h2h = _h2h(2, {(0, 1): 1, (1, 0): 3})
+    # Team 0 is a division winner with more conference wins, but 1 won the season series.
+    assert break_tie([0, 1], h2h, [40, 30], [True, False], [0.9, 0.1]) == [1, 0]
+
+
+def test_two_way_tie_then_division_winner_then_conference():
+    even = _h2h(2, {(0, 1): 2, (1, 0): 2})
+    assert break_tie([0, 1], even, [30, 40], [True, False], [0.1, 0.9]) == [0, 1]
+    assert break_tie([0, 1], even, [30, 40], [False, False], [0.9, 0.1]) == [1, 0]
+    assert break_tie([0, 1], even, [30, 30], [False, False], [0.1, 0.9]) == [1, 0]  # coin flip
+
+
+def test_three_way_tie_division_winner_first_then_restart():
+    # 2 is the only division winner; 0 and 1 then restart as a two-way tie (1 won their series),
+    # even though 0 has the best head-to-head record against the whole group.
+    h2h = _h2h(3, {(0, 1): 1, (1, 0): 2, (0, 2): 4, (2, 0): 0, (1, 2): 0, (2, 1): 2})
+    assert break_tie([0, 1, 2], h2h, [0, 0, 0], [False, False, True], [0.5, 0.4, 0.3]) == [2, 1, 0]
+
+
+def test_three_way_tie_head_to_head_among_the_group():
+    h2h = _h2h(3, {(0, 1): 2, (0, 2): 2, (1, 2): 2, (1, 0): 1, (2, 0): 1, (2, 1): 1})
+    assert break_tie([2, 1, 0], h2h, [0, 0, 0], [False] * 3, [0.9, 0.5, 0.1]) == [0, 1, 2]
+
+
+@pytest.mark.parametrize("order", list(permutations(range(4))))
+def test_tiebreak_does_not_depend_on_input_order(order):
+    h2h = _h2h(4, {(0, 1): 2, (1, 0): 1, (2, 3): 3, (3, 2): 0, (1, 2): 1, (2, 1): 1})
+    args = (h2h, [10, 12, 12, 9], [False, True, False, False], [0.3, 0.1, 0.7, 0.5])
+    assert break_tie(list(order), *args) == break_tie([0, 1, 2, 3], *args)
+
+
+# --- bracket -----------------------------------------------------------------------------------
+
+
+def test_series_favours_the_stronger_team_and_home_court():
+    rng = np.random.default_rng(0)
+    n = 20_000
+    ratings = np.tile([1700.0, 1400.0, 1500.0, 1500.0], (n, 1))
+    a, b, c, d = (np.full(n, i) for i in range(4))
+    assert (bracket.series(a, b, ratings, 60.0, rng) == 0).mean() > 0.97
+    even = (bracket.series(c, d, ratings, 60.0, rng) == 2).mean()
+    assert 0.51 < even < 0.56  # home court in four of seven games is worth about 3 points
+
+
+def test_postseason_shape():
+    rng = np.random.default_rng(1)
+    n, teams = 500, 30
+    ratings = rng.normal(1500, 80, (n, teams))
+    east = np.tile(np.arange(15), (n, 1))
+    west = np.tile(np.arange(15, 30), (n, 1))
+    wins = rng.integers(20, 60, (n, teams))
+    post = bracket.postseason(east, west, wins, ratings, 50.0, rng.random((n, teams)), rng)
+    assert (post.playoffs.sum(axis=1) == 16).all()
+    assert (post.round2.sum(axis=1) == 8).all()
+    assert (post.conf_finals.sum(axis=1) == 4).all()
+    assert (post.finals.sum(axis=1) == 2).all()
+    assert (post.champion.sum(axis=1) == 1).all()
+    rounds = [post.playoffs, post.round2, post.conf_finals, post.finals, post.champion]
+    for outer, inner in pairwise(rounds):
+        assert not (inner & ~outer).any()
+    # Seeds 1-6 always make it; 11-15 never do; one conference champion each side.
+    assert post.playoffs[:, [0, 5, 15, 20]].all() and not post.playoffs[:, [10, 14, 25]].any()
+    assert (post.finals[:, :15].sum(axis=1) == 1).all()
+
+
+# --- simulate_season ---------------------------------------------------------------------------
+
+SEASON = "2025-26"
+
+
+def _league_games(seed: int = 3) -> pd.DataFrame:
+    """Two seasons of a double round robin (58 games a team) between the 30 real teams."""
+    rng = np.random.default_rng(seed)
+    teams = League.load().team_ids
+    strength = dict(zip(teams, rng.normal(0, 6, len(teams)), strict=True))
+    rows, n = [], 0
+    for s, (season, start) in enumerate({"2024-25": "2024-10-22", SEASON: "2025-10-21"}.items()):
+        pairs = [(h, a) for h in teams for a in teams if h != a]
+        days = rng.integers(0, 160, len(pairs))
+        for (h, a), d in zip(pairs, days, strict=True):
+            n += 1
+            margin = strength[h] - strength[a] + 3 + rng.normal(0, 12)
+            hp = 110 + round(margin / 2)
+            ap = 110 - round(margin / 2)
+            if hp == ap:
+                hp += 1
+            rows.append({"game_id": f"002{24 + s}{n:05d}", "season": season,
+                         "season_type": "regular",
+                         "game_date": pd.Timestamp(start) + pd.Timedelta(days=int(d)),
+                         "home_team_id": h, "away_team_id": a, "home_pts": hp, "away_pts": ap,
+                         "home_win": hp > ap, "is_neutral": False, "overtimes": 0})  # fmt: skip
+    return pd.DataFrame(rows)
+
+
+@pytest.fixture(scope="module")
+def league_games() -> pd.DataFrame:
+    return _league_games()
+
+
+SMALL = SimConfig(n_sims=400, season_games=58)
+
+
+def _sim(games, as_of=date(2025, 12, 20), config=SMALL, **kw):
+    schedule = games[games["season"] == SEASON]
+    return simulate_season(games, schedule, SEASON, as_of, PARAMS, config, **kw)
+
+
+def test_probabilities_add_up(league_games):
+    out = _sim(league_games)
+    assert len(out) == 30
+    assert out["title_prob"].sum() == pytest.approx(1.0)
+    assert out["finals_prob"].sum() == pytest.approx(2.0)
+    assert out["playoff_prob"].sum() == pytest.approx(16.0)
+    assert out["top6_prob"].sum() == pytest.approx(12.0)
+    for _, conf in out.groupby("conference"):
+        seeds = np.array(conf["seed_probs"].tolist())
+        assert seeds.shape == (15, 15)
+        np.testing.assert_allclose(seeds.sum(axis=0), 1.0)
+        np.testing.assert_allclose(seeds.sum(axis=1), 1.0)
+    np.testing.assert_allclose(out["wins_mean"] + out["losses_mean"], 58)
+    assert (out["wins_mean"] >= out["wins_now"]).all()
+    assert (out["playoff_prob"] >= out["round2_prob"]).all()
+    assert (out["round2_prob"] >= out["conf_finals_prob"]).all()
+    assert (out["conf_finals_prob"] >= out["finals_prob"]).all()
+    assert (out["finals_prob"] >= out["title_prob"]).all()
+
+
+def test_record_counts_only_games_before_as_of(league_games):
+    as_of = date(2025, 12, 20)
+    out = _sim(league_games, as_of=as_of)
+    cur = league_games[(league_games["season"] == SEASON)
+                       & (league_games["game_date"] < pd.Timestamp(as_of))]  # fmt: skip
+    assert (out["wins_now"] + out["losses_now"]).sum() == 2 * len(cur)
+
+
+def test_seeded_runs_are_identical(league_games):
+    pd.testing.assert_frame_equal(_sim(league_games), _sim(league_games))
+
+
+def test_future_results_are_never_used(league_games):
+    """Change every result on or after as_of (and add a fake playoff game): nothing moves."""
+    as_of = date(2025, 12, 20)
+    future = league_games["game_date"] >= pd.Timestamp(as_of)
+    flipped = league_games.copy()
+    pts = ["home_pts", "away_pts"]
+    flipped.loc[future, pts] = flipped.loc[future, pts[::-1]].to_numpy()
+    flipped.loc[future, "home_win"] = ~flipped.loc[future, "home_win"]
+    extra = flipped.iloc[[-1]].assign(game_id="0042500101", season_type="playoffs",
+                                      game_date=pd.Timestamp("2026-04-20"))  # fmt: skip
+    flipped = pd.concat([flipped, extra], ignore_index=True)
+    pd.testing.assert_frame_equal(_sim(league_games, as_of), _sim(flipped, as_of))
+
+
+def test_overrides_set_a_games_probability(league_games):
+    cold = SimConfig(n_sims=400, season_games=58, hot=False)
+    as_of = date(2025, 12, 20)
+    game = league_games[(league_games["season"] == SEASON)
+                        & (league_games["game_date"] >= pd.Timestamp(as_of))].iloc[0]  # fmt: skip
+    sure = _sim(league_games, as_of, cold, overrides={game.game_id: 1.0}).set_index("team_id")
+    never = _sim(league_games, as_of, cold, overrides={game.game_id: 0.0}).set_index("team_id")
+    # Same random draws and fixed ratings: exactly one win moves from the away team to home.
+    assert sure.loc[game.home_team_id, "wins_mean"] - never.loc[game.home_team_id, "wins_mean"] == 1
+    assert never.loc[game.away_team_id, "wins_mean"] - sure.loc[game.away_team_id, "wins_mean"] == 1
+
+
+def test_missing_games_and_placeholders(league_games):
+    as_of = date(2025, 12, 20)
+    schedule = league_games[league_games["season"] == SEASON]
+    dropped = schedule[schedule["game_date"] >= pd.Timestamp(as_of)].iloc[:3]
+    short = schedule[~schedule["game_id"].isin(dropped["game_id"])]
+    placeholder = pd.DataFrame({"game_id": ["0022501999"],
+                                "game_date": [pd.Timestamp("2026-01-05")],
+                                "home_team_id": [None], "away_team_id": [None],
+                                "is_neutral": [True]})  # fmt: skip
+    short = pd.concat([short, placeholder], ignore_index=True)
+    out = simulate_season(league_games, short, SEASON, as_of, PARAMS,
+                          SimConfig(n_sims=200, season_games=58))  # fmt: skip
+    assert out.attrs["missing_games"] == 6  # three games, two teams each
+    np.testing.assert_allclose(out["wins_mean"] + out["losses_mean"], 58)
+
+
+def test_stronger_teams_project_higher(league_games):
+    out = _sim(league_games, config=SimConfig(n_sims=1000, season_games=58))
+    assert out["rating"].corr(out["wins_mean"]) > 0.7
+    assert out.loc[out["rating"].idxmax(), "title_prob"] > 1 / 30

@@ -85,3 +85,14 @@ def test_refresh_waits_for_the_evening_snapshot(monkeypatch, capsys):
     cli._refresh(date(2026, 11, 20), cli.DbTarget.dev, None, cloud=True)
     assert "not yet" in capsys.readouterr().out
     assert injury_report.SNAPSHOTS["pm"].hour == 17
+
+
+def test_season_odds_never_touch_stats_nba():
+    """`daily --cloud` runs the season simulator: staged data, cdn schedule and Postgres only."""
+    import inspect
+
+    from tipoff.publish import odds
+    from tipoff.simulate import backtest, bracket, season, tiebreak
+
+    for module in (odds, season, bracket, tiebreak, backtest):
+        assert "nba_stats" not in inspect.getsource(module), module.__name__

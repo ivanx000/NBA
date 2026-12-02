@@ -57,11 +57,12 @@ def rate_to_elo_points(home_win_rate: float) -> float:
     return 400.0 * math.log10(h / (1.0 - h))
 
 
-def rolling_home_adv(games: pd.DataFrame) -> dict[str, float]:
-    """season -> Elo home edge from the previous two seasons' regular-season home win rate."""
+def rolling_home_adv(games: pd.DataFrame, extra: tuple[str, ...] = ()) -> dict[str, float]:
+    """season -> Elo home edge from the previous two seasons' regular-season home win rate
+    (for every season in ``games``, plus ``extra`` seasons that have no games yet)."""
     reg = games[(games["season_type"] == "regular") & ~games["is_neutral"] & games["played"]]
     rate = reg.groupby("season")["home_win"].agg(["sum", "size"])
-    seasons = sorted(games["season"].unique(), key=season_start_year)
+    seasons = sorted(set(games["season"].unique()) | set(extra), key=season_start_year)
     out = {}
     for season in seasons:
         prev = [s for s in rate.index if season_start_year(s) in
@@ -82,6 +83,30 @@ def run_elo(games: pd.DataFrame, params: EloParams) -> pd.DataFrame:
     elo_prob_home.
     """
     g = games.sort_values(["game_date", "game_id"]).reset_index(drop=True)
+    out, _ = _walk(g, params)
+    return out
+
+
+def current_ratings(games: pd.DataFrame, params: EloParams, season: str) -> dict[int, float]:
+    """Each team's rating going into ``season``'s next game, after every played game in ``games``
+    (the season carry-over applied for teams that haven't played in ``season`` yet)."""
+    g = games.sort_values(["game_date", "game_id"]).reset_index(drop=True)
+    _, (ratings, team_season) = _walk(g, params)
+    return {
+        team: r if team_season[team] == season
+        else params.carryover * r + (1 - params.carryover) * MEAN_RATING
+        for team, r in ratings.items()
+    }  # fmt: skip
+
+
+def season_home_adv(games: pd.DataFrame, params: EloParams, season: str) -> float:
+    """The home-court edge (Elo points) for ``season``'s non-neutral games."""
+    if params.hfa_mode != "rolling":
+        return params.home_adv
+    return rolling_home_adv(games, extra=(season,))[season]
+
+
+def _walk(g: pd.DataFrame, params: EloParams) -> tuple[pd.DataFrame, tuple[dict, dict]]:
     hfa_by_season = rolling_home_adv(g) if params.hfa_mode == "rolling" else {}
     ratings: dict[int, float] = {}
     team_season: dict[int, str] = {}
@@ -120,7 +145,7 @@ def run_elo(games: pd.DataFrame, params: EloParams) -> pd.DataFrame:
         ratings[h] = rh + delta
         ratings[a] = ra - delta
 
-    return pd.DataFrame(
+    out = pd.DataFrame(
         {
             "game_id": g["game_id"],
             "elo_home": out_home,
@@ -129,6 +154,7 @@ def run_elo(games: pd.DataFrame, params: EloParams) -> pd.DataFrame:
             "elo_prob_home": out_prob,
         }
     )
+    return out, (ratings, team_season)
 
 
 def _log_loss(y: np.ndarray, p: np.ndarray) -> float:

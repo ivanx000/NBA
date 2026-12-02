@@ -80,6 +80,9 @@ uv run tipoff results [--target prod]  # fill projected players' actual lines fr
 uv run tipoff stats [--target prod] [--rewrite]  # box scores (this season and last) for the site's advanced stats
 uv run tipoff backfill [--target prod] # weekly walk-forward history, source='backfill' (--what players: this season's projections)
 uv run tipoff freshness-check [--target prod]
+uv run tipoff simulate [--date today] [--target prod]   # season odds -> season_odds (part of daily)
+uv run tipoff simulate --backtest      # score the simulator on 2021-22..2024-25 (MLflow + report)
+uv run tipoff backfill --what odds [--target prod]   # season odds for every day this season
 uv run tipoff daily --target prod --if-needed        # local fallback (launchd, scripts/daily.sh)
 uv run tipoff daily --cloud --target prod            # what .github/workflows/daily.yml runs (cdn only)
 uv run tipoff state push --what all --target prod    # staged history + both champions for the cloud job

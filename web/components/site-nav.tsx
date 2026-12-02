@@ -10,6 +10,7 @@ const LINKS = [
   { href: "/", label: "Predict" },
   { href: "/how-it-works", label: "How it works" },
   { href: "/performance", label: "Model performance" },
+  { href: "/odds", label: "Season odds" },
   { href: "/docs", label: "Docs" },
 ];
 const GITHUB_URL = "https://github.com/ivanx000/NBA";

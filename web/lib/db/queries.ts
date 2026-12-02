@@ -4,6 +4,7 @@ import { cacheLife } from "next/cache";
 import { leagueAdvanced, type PlayerAdvanced, playerAdvanced, type PlayerTotals, type TeamTotals } from "@/lib/advanced-stats";
 import { seasonFor } from "@/lib/dates";
 import type { StoredFactor } from "@/lib/factor-copy";
+import type { SeasonOddsReport, TeamOdds } from "@/lib/odds";
 import type { GradedGame } from "@/lib/performance";
 import { type GamePlayers, NO_PLAYERS, type PlayerLine } from "@/lib/players";
 import type { GameAdvanced, GameExtras, GameStatus, Slate, SlateGame, SlateTeam } from "@/lib/slate";
@@ -389,4 +390,80 @@ export async function getGradedSeasons(): Promise<SeasonGrades[]> {
   cacheLife("hours");
   const { getDb } = await import("./client");
   return fetchGradedSeasons(getDb());
+}
+
+/**
+ * The newest season odds (season_odds), the set from about a week earlier for the change column,
+ * and every day's playoff and title chances this season for the trend chart. Null before the
+ * simulator has run. Uncached.
+ */
+export async function fetchSeasonOdds(db: Db): Promise<SeasonOddsReport | null> {
+  const latest = rows<{ season: string; as_of: string }>(
+    await db.execute(sql`select season, max(as_of)::text as as_of from season_odds
+      group by season order by season desc limit 1`),
+  )[0];
+  if (!latest?.as_of) return null;
+  const { season } = latest;
+  const asOf = String(latest.as_of);
+  const prior = rows<{ as_of: string | null }>(
+    await db.execute(sql`select max(as_of)::text as as_of from season_odds
+      where season = ${season} and as_of <= ${asOf}::date - 7`),
+  )[0]?.as_of;
+  const select = (day: string) =>
+    db.execute(sql`select o.*, t.abbr, t.city, t.name, t.conference from season_odds o
+      join teams t on t.team_id = o.team_id where o.season = ${season} and o.as_of = ${day}`);
+  const [now, before, hist] = await Promise.all([
+    select(asOf),
+    prior ? select(String(prior)) : Promise.resolve(null),
+    db.execute(sql`select as_of::text as as_of, team_id, playoff_prob, title_prob from season_odds
+      where season = ${season} order by as_of`),
+  ]);
+  const toTeam = (r: Record<string, unknown>): TeamOdds => ({
+    teamId: n(r.team_id),
+    abbr: String(r.abbr),
+    city: String(r.city),
+    name: String(r.name),
+    conference: r.conference === "West" ? "West" : "East",
+    winsNow: n(r.wins_now),
+    lossesNow: n(r.losses_now),
+    winsMean: n(r.wins_mean),
+    lossesMean: n(r.losses_mean),
+    winsP10: n(r.wins_p10),
+    winsP90: n(r.wins_p90),
+    seedProbs: (r.seed_probs as unknown[]).map(Number),
+    top6Prob: n(r.top6_prob),
+    playinProb: n(r.playin_prob),
+    playoffProb: n(r.playoff_prob),
+    round2Prob: n(r.round2_prob),
+    confFinalsProb: n(r.conf_finals_prob),
+    finalsProb: n(r.finals_prob),
+    titleProb: n(r.title_prob),
+  });
+  const teams = rows<Record<string, unknown>>(now).map(toTeam);
+  const first = rows<Record<string, unknown>>(now)[0];
+  return {
+    season,
+    asOf,
+    nSims: n(first?.n_sims),
+    method: String(first?.method ?? ""),
+    teams,
+    weekAgo:
+      before && prior
+        ? { asOf: String(prior), teams: Object.fromEntries(rows<Record<string, unknown>>(before).map((r) => [n(r.team_id), toTeam(r)])) }
+        : null,
+    history: rows<{ as_of: string; team_id: number; playoff_prob: number; title_prob: number }>(hist).map((r) => ({
+      asOf: String(r.as_of),
+      teamId: n(r.team_id),
+      playoffProb: n(r.playoff_prob),
+      titleProb: n(r.title_prob),
+    })),
+  };
+}
+
+/** Cached season odds (the simulator runs once a day, in the morning job). */
+export async function getSeasonOdds(): Promise<SeasonOddsReport | null> {
+  "use cache";
+  cacheLife("hours");
+  const { getDb } = await import("./client");
+  return fetchSeasonOdds(getDb());
 }

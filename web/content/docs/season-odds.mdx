@@ -1,0 +1,87 @@
+The [season odds page](/odds) answers a different question from the rest of the site: not "who wins
+tonight" but "where does everyone finish". Every morning, after the day's predictions are out, the
+rest of the regular season is played 10,000 times, then the play-in and every playoff series. Each
+team's chance of something (the playoffs, a seed, the title) is the share of those 10,000 seasons in
+which it happened.
+
+## Where the game chances come from
+
+Every remaining game needs a win chance, months ahead. The game model can't give one: it needs the
+injury report, rest and recent lineups, which aren't known for a game in March. So the simulation
+uses the model's **Elo ratings** (the [Team rating](/docs/features) factor), with this season's
+home-court edge.
+
+Today's games are the exception: they use the model's published chances, which do know the injury
+report and the lineups.
+
+## Hot ratings
+
+Ratings move during each simulated season. After every simulated game both teams' ratings get the
+same Elo update a real result would give (at the average margin-of-victory size). A team that starts
+a simulated season hot stays hot in it. This is what carries the uncertainty in the ratings
+themselves: a team rated 1,600 today might really be a 1,550 team or a 1,650 one, and the hot
+simulation spreads its outcomes accordingly. Without it, the odds come out too sure of themselves
+(see the backtest below).
+
+## Standings, tiebreakers and the bracket
+
+Seeds follow the NBA's tiebreakers where the simulation can: for two tied teams, head-to-head
+record, then division winner, then conference record; for three or more, division winner first,
+then head-to-head among the tied teams, then conference record. When a step separates some of the
+teams, the rest start the procedure again, as the NBA does. Steps the simulation can't follow
+(record against playoff teams, point differential) are left out and replaced by a coin flip.
+
+Then the postseason:
+
+- **Play-in:** 7 hosts 8, and the winner is the 7 seed. 9 hosts 10. The loser of 7–8 hosts the
+  winner of 9–10 for the 8 seed.
+- **Playoffs:** a fixed bracket (1–8 and 4–5 meet in the second round, as do 3–6 and 2–7), best of
+  seven, with home court to the better seed in a 2-2-1-1-1 format. In the Finals home court goes to
+  the team with the better record.
+
+## Games that aren't on the schedule yet
+
+Until the NBA Cup group stage ends, the schedule has 80 games per team, not 82: the last two depend
+on the Cup knockouts. Until they're scheduled, each missing game is played against a league-average
+opponent at a neutral site. It counts toward wins but not head-to-head or conference record. By
+mid-December the schedule is complete and the rule stops mattering.
+
+## Backtest
+
+The simulator was scored on four past seasons (2021-22 to 2024-25, 82 games with the play-in), run
+as of the 1st of each month from November to April with only the games played by then. Each chance
+is compared with what happened using the Brier score (the average squared error of a chance; lower
+is better). Next to it are two baselines: **flat**, which rates every team the same and only knows
+the standings so far and home court, and **cold**, which uses the current Elo ratings without
+updating them inside a simulated season.
+
+| | Made the playoffs | Top six | Conference finals | Title |
+|---|---|---|---|---|
+| Flat (standings only) | 0.122 | 0.115 | 0.106 | 0.031 |
+| Cold Elo | 0.117 | 0.121 | 0.110 | 0.024 |
+| **Hot Elo (used)** | **0.111** | **0.112** | **0.106** | 0.025 |
+
+Hot Elo was chosen on these seasons. The gain over the standings is largest early in the season (in
+November, 0.192 against 0.227 on making the playoffs) and shrinks as the standings fill in.
+
+The 2025-26 season was held out and scored once, after the choice:
+
+| | Made the playoffs | Top six | Conference finals | Title |
+|---|---|---|---|---|
+| Flat (standings only) | **0.102** | 0.092 | 0.099 | **0.031** |
+| Hot Elo | 0.116 | **0.082** | **0.077** | 0.036 |
+
+It's a mixed result, and it stays here as it came out: better on the top six and the conference
+finals, worse than the standings alone on making the playoffs and on the title. With one champion
+per season, the title column is one data point per season; it moves a lot from year to year.
+
+## What it doesn't know
+
+- **Injuries after today.** A star who's out for two months counts as healthy in every game after
+  today, until his team's rating catches up with the results.
+- **Trades and signings.** A team that adds a star at the deadline is the same team until it starts
+  winning.
+- **Rest and tanking.** Teams that rest players late in the season, or stop trying, look like their
+  rating says.
+- **Exact tiebreakers.** The rules above are close to the NBA's, not the same, so a seed that comes
+  down to a tiebreaker can come out differently.

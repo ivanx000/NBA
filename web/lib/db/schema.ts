@@ -270,6 +270,46 @@ export const playerGameStats = pgTable(
   ],
 );
 
+/**
+ * Season odds from the Monte Carlo season simulator (ml/src/tipoff/simulate), one row per team per
+ * day. History is kept for the trend chart on /odds.
+ */
+export const seasonOdds = pgTable(
+  "season_odds",
+  {
+    season: text("season").notNull(),
+    asOf: date("as_of").notNull(), // ET date the simulation ran for (games before it count)
+    teamId: integer("team_id")
+      .notNull()
+      .references(() => teams.teamId),
+    winsNow: integer("wins_now").notNull(),
+    lossesNow: integer("losses_now").notNull(),
+    winsMean: real("wins_mean").notNull(),
+    lossesMean: real("losses_mean").notNull(),
+    winsP10: real("wins_p10").notNull(),
+    winsP90: real("wins_p90").notNull(),
+    /** Chance of each conference seed 1..15. */
+    seedProbs: real("seed_probs").array().notNull(),
+    top6Prob: real("top6_prob").notNull(),
+    playinProb: real("playin_prob").notNull(),
+    playoffProb: real("playoff_prob").notNull(),
+    round2Prob: real("round2_prob").notNull(),
+    confFinalsProb: real("conf_finals_prob").notNull(),
+    finalsProb: real("finals_prob").notNull(),
+    titleProb: real("title_prob").notNull(),
+    /** Elo rating going into the as_of date. */
+    rating: real("rating").notNull(),
+    nSims: integer("n_sims").notNull(),
+    method: text("method").notNull(), // e.g. elo-hot-v1
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.season, t.asOf, t.teamId] }),
+    check("season_odds_title_check", sql`${t.titleProb} between 0 and 1`),
+  ],
+);
+
 export type Game = typeof games.$inferSelect;
 export type GamePrediction = typeof gamePredictions.$inferSelect;
 export type PlayerProjection = typeof currentPlayerProjections.$inferSelect;
+export type SeasonOdds = typeof seasonOdds.$inferSelect;

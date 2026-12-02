@@ -1,0 +1,193 @@
+/* /odds: season odds. Same quiet table and chart language as /performance. */
+.odds {
+  margin-top: 2.5rem;
+  display: grid;
+  gap: 1.25rem;
+}
+.odds-muted {
+  color: var(--text-muted);
+}
+.odds-small {
+  font-size: 0.85rem;
+}
+.odds-small a {
+  color: var(--blue-hi);
+}
+.odds-headline {
+  font-size: clamp(1.4rem, 3vw, 2rem);
+  line-height: 1.2;
+  font-weight: 650;
+}
+.odds-headline b,
+.odds-headline > .tabular {
+  font-weight: 850;
+  color: #fff;
+  text-shadow: 0 0 22px rgba(91, 140, 255, 0.55);
+}
+
+.odds-table,
+.odds-trend {
+  margin-top: 2.25rem;
+  min-width: 0;
+}
+.odds-table__scroll {
+  margin-top: 0.8rem;
+  overflow-x: auto;
+}
+.odds-table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.86rem;
+}
+.odds-table th {
+  text-align: left;
+  font-weight: 400;
+  font-family: var(--font-jetbrains), ui-monospace, monospace;
+  font-size: 0.62rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  padding: 0.4rem 0.7rem 0.4rem 0;
+  white-space: nowrap;
+}
+.odds-table th abbr {
+  text-decoration: none;
+}
+.odds-table td {
+  padding: 0.42rem 0.7rem 0.42rem 0;
+  border-top: 1px solid var(--line);
+  white-space: nowrap;
+}
+.odds-num {
+  text-align: right;
+}
+.odds-table th.odds-num {
+  text-align: right;
+}
+.odds-strong {
+  font-weight: 700;
+  color: #fff;
+}
+
+/* The play-in line and the cut line: heavier rules after the 6th and 10th rows. */
+.odds-table tr[data-zone="playin"]:nth-child(7) td,
+.odds-table tr[data-zone="out"]:nth-child(11) td {
+  border-top: 1px solid rgba(91, 140, 255, 0.55);
+}
+.odds-table tr[data-zone="out"] td {
+  color: var(--text-muted);
+}
+.odds-table tbody tr {
+  transition: background 0.2s ease;
+}
+.odds-table tbody tr:hover,
+.odds-table tbody tr[data-selected] {
+  background: linear-gradient(90deg, rgba(91, 140, 255, 0.12), transparent 70%);
+}
+.odds-table td[data-dir="up"] {
+  color: var(--good);
+}
+.odds-table td[data-dir="down"] {
+  color: var(--red-hi);
+}
+
+.odds-team {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  cursor: pointer;
+  text-align: left;
+}
+.odds-team:hover .odds-team__abbr,
+.odds-team[aria-pressed="true"] .odds-team__abbr {
+  color: var(--blue-hi);
+}
+.odds-team__dot {
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 999px;
+  flex: none;
+}
+.odds-team__abbr {
+  font-weight: 750;
+  color: #fff;
+  transition: color 0.2s ease;
+}
+.odds-team__name {
+  color: var(--text-muted);
+}
+
+.odds-seeds {
+  display: inline-flex;
+  gap: 2px;
+  vertical-align: middle;
+}
+.odds-seeds__cell {
+  width: 0.5rem;
+  height: 0.9rem;
+  border-radius: 2px;
+  background: var(--blue-hi);
+}
+.odds-seeds__cell[data-zone="playin"] {
+  background: #a78bfa;
+}
+.odds-seeds__cell[data-zone="out"] {
+  background: rgba(243, 246, 252, 0.8);
+}
+
+.odds-trend__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+.odds-select select {
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 0.35rem 0.6rem;
+  font-size: 0.85rem;
+}
+.odds-trend__plot {
+  margin-top: 0.8rem;
+}
+.odds-legend {
+  margin-top: 0.4rem;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-family: var(--font-jetbrains), ui-monospace, monospace;
+  font-size: 0.62rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+.odds-legend__playoffs,
+.odds-legend__title {
+  display: inline-block;
+  width: 1.2rem;
+  height: 0;
+  border-top: 2px solid var(--blue-hi);
+}
+.odds-legend__title {
+  margin-left: 0.8rem;
+  border-top: 1.5px dashed rgba(243, 246, 252, 0.55);
+}
+
+/* Phones: the core columns only (place, team, record, projection, playoffs, play-in, title). */
+@media (max-width: 720px) {
+  .odds-wide,
+  .odds-team__name {
+    display: none;
+  }
+}
+@media (max-width: 480px) {
+  .odds-mid {
+    display: none;
+  }
+  .odds-table th,
+  .odds-table td {
+    padding-right: 0.5rem;
+  }
+}
