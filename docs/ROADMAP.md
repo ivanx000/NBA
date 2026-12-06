@@ -217,7 +217,7 @@ Notes:
 - [x] Lighthouse ≥ 80 mobile on home, a11y audit (keyboard, focus, aria-live)
 - [x] Error and empty states, 404, loading skeletons
 - [x] Analytics (Vercel Analytics), SEO metadata
-- [ ] Custom domain (deferred: the site stays on vercel.app for now; set `NEXT_PUBLIC_SITE_URL` when one is connected)
+- [x] Custom domain: not needed (the user's call, 2026-12-06): the site stays on vercel.app; set `NEXT_PUBLIC_SITE_URL` if one is ever connected
 - [x] Final README with screenshots and a GIF of the cinematic
 - [x] Weekly retrain job + champion/challenger promotion
 
@@ -306,7 +306,7 @@ Study: `ml/reports/injury_report_study.md`.
 - [x] Site: `player_projections.injury_status` (migration `0004_injury_status`, recreates the view), status tag on the results screen and game page, "Injury report" factor, docs pages
 - [x] One-time re-test on 2025-26 for the new major versions (user's OK, `--force-retest`): game v4 0.5866 vs Elo 0.5978 (CI −0.0200..−0.0023) and v3 0.5952; players minutes 4.658 vs v1 4.729. v3's and player v1's reports kept as `*_v3.*` / `*_v1.*`. Walk-forward 2025-26: v4 0.5862
 - [x] Deploy (2026-11-21): prod migration `0004`, `state push --what injuries`, code pushed (`10848aa`, CI and Vercel green), `game-v4` and `player-v2` pushed to prod state, a manual cloud run published the day with v4 and the morning report, then backfill to prod (`game-v4-wf`: 1,456 games over 2025-26 and this season; `player-v2-wf`: 3,532 lines for 226 games). Live picks untouched
-- [ ] Watch the first live week: morning vs evening picks, late scratches
+- [x] Watch the first live week: morning vs evening picks, late scratches (closed by the user, 2026-12-06)
 - [x] Fixed-time triggers: Vercel Schedules (`web/vercel.json`, ET) call `/api/cron/<job>`, which dispatches `daily.yml` (09:05, 12:05, refresh 17:50: moved from 17:55 on 2026-11-22, when the dispatch landed at 18:04 and missed a 6 PM tip) and `freshness-check.yml` (10:40); GitHub's crons stay as a backstop
 - [x] `CRON_SECRET` and `GITHUB_DISPATCH_TOKEN` set in Vercel (Production; token `nba-vercel-schedules` expires 2027-07-01), redeployed; a manual run of `daily-morning` dispatched `daily` (run 44984923813, exited: already published)
 
@@ -321,6 +321,21 @@ Notes:
 - GitHub ran every scheduled workflow in this repo 5–11 hours late from 2026-11-16 to 11-21 and skipped most hourly slots (about two `daily` runs a day), so the first publish of each day landed around 4:45–6:20 PM ET, and the first evening refresh (11-21) only ran by hand at 19:44. Manual dispatches start at once, hence the Vercel Schedules.
 - The `current_player_projections` view selects `p.*`, which Postgres expands at creation, so the migration has to recreate it to show the new column.
 
+## Phase 15: Team jerseys
+Replica jerseys (the user's decision, Nov 2026: each team's current Icon and Association uniform from NBA LockerVision, without the Nike swoosh, sponsor patches or NBA logo). Guide: `assets-src/prompts/team_retexture.md`.
+- [x] Research: every team's Icon and Association trim from LockerVision; collar layers, lettering outline and side stripes in `shared/teams.json` (used by the shader-tint fallback)
+- [x] Reference photos saved (`assets-src/jerseys/{ABBR}/lockervision_{primary,alt}.jpg`, git-ignored); ChatGPT prompt and Meshy steps written
+- [ ] Pilot: LAL and BOS, both editions (4 Meshy retextures, user)
+- [ ] Build: check UVs match, composite the uniform pixels onto the original texture, compress to `web/public/textures/jerseys/{ABBR}/{primary,alt}.webp` (≤ 400 KB), budget test
+- [ ] Site: load only the two teams' textures; number drawn in code on top; hologram pass unchanged; shader tint as the fallback
+- [ ] The other 28 teams (56 retextures, user), then review every jersey in `/dev/compare/jersey`
+- [ ] Player build: torso skin-weight smoothing (`--torso-weights`) and 2048 textures, if the payload allows
+
+Notes:
+- The shared white base can't carry clean trim: Meshy painted its collar and armhole edges raggedly, so trim computed from them (UV mask, per-vertex distance, analytic cut, baked edge distance; all tried in `/dev/compare`) came out wobbly. The trim has to be painted into the texture along the garment, which Retexture does.
+- The chest lettering tore when the torso bent: Meshy's auto-rig weights on the chest are noisy. Smoothing the weights over the whole jersey (`TORSO` in `skin-weights.mts`) fixes most of it.
+- Meshy's subscription lapsed; Pro is needed again for downloads (about 600 credits for all 60 jerseys plus retries).
+
 ## Phase 16: Season simulator
 Plan: 10,000 Monte Carlo seasons each morning from Elo (today's games at the published model probability), through the play-in and the Finals; a new `/odds` page (the user's choices, Nov 2026). Method: `docs/ML_PLAN.md` section 6b.
 - [x] Simulator (`ml/src/tipoff/simulate/`): hot Elo ratings, missing Cup games vs a league-average opponent, simplified NBA tiebreakers, play-in and best-of-seven bracket; `features/elo.py` gains `current_ratings` and `season_home_adv`
@@ -329,13 +344,14 @@ Plan: 10,000 Monte Carlo seasons each morning from Elo (today's games at the pub
 - [x] One-time test on 2025-26 (`ml/reports/season_sim_test_2025-26.md`): mixed, reported as is
 - [x] `season_odds` table (migration `0005_season_odds`), `publish/odds.py`, `tipoff simulate`, `tipoff backfill --what odds`, a daily-job step that never blocks predictions
 - [x] `/odds` page (nav: Season odds), `lib/odds.ts` + tests, docs page `season-odds.mdx`
-- [ ] Deploy: prod migration `0005`, code pushed, `tipoff backfill --what odds --target prod`, then check the next cloud run writes a new day
+- [x] Deploy (2026-12-06): prod migration `0005`, code pushed (`656dc87`), `tipoff backfill --what odds --target prod` (48 days, 2026-10-20..12-06, about 100 s), and the cloud `daily` run that morning (47659330036) wrote 2026-12-06 (30 team rows, 7 games at the published probabilities)
 
 Notes:
 - The simulation takes about a second (10,000 seasons, ~950 games left), so the backtest (72 runs at 4,000 seasons) takes about 20 s and the season's backfill about a minute.
 - Cold (no in-season updates) is overconfident: on the top 6 it scored worse than the flat standings-only baseline. Hot fixed that.
 - On the 2025-26 test, hot lost to the flat baseline on making the playoffs (0.116 vs 0.102) and on the title (0.036 vs 0.031) but won on the top 6 and the conference finals. Elo past today is the obvious weak spot (no injuries, trades or rest); a later version could blend in the game model's view of each team.
 - `season_odds` is reflected in `publish/odds.py`, not in `tipoff.db.tables()`, so a database without the migration only fails the odds step (caught), never the predictions.
+- Prod already had `0005` when the deploy was checked off (the morning cloud run had written its day), so `drizzle-kit migrate` had nothing to apply. The backfill re-wrote that day with the same `simulate_day` and 10,000 sims. `.env` can't be `source`d in zsh (an unquoted `&`): point `DATABASE_URL` at prod with `process.loadEnvFile` in Node instead.
 
 ## Later ideas
 - Predicted final score / spread (regression model)
