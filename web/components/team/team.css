@@ -79,12 +79,14 @@ a.team-link:hover {
 }
 .team-stat dd {
   margin: 0;
+}
+.team-stat__value {
   font-size: clamp(1.6rem, 3vw, 2.1rem);
   line-height: 1;
   font-weight: 850;
   font-stretch: 125%;
 }
-.team-stats--head .team-stat dd {
+.team-stats--head .team-stat__value {
   font-size: clamp(2.2rem, 4vw, 3rem);
 }
 .team-stat__note {

@@ -46,8 +46,8 @@ function Stat({ label, value, note }: { label: string; value: string; note?: str
   return (
     <div className="team-stat">
       <dt>{label}</dt>
-      <dd className="tabular">{value}</dd>
-      {note && <p className="team-stat__note">{note}</p>}
+      <dd className="tabular team-stat__value">{value}</dd>
+      {note && <dd className="team-stat__note">{note}</dd>}
     </div>
   );
 }

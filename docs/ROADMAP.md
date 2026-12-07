@@ -363,13 +363,14 @@ A page per team at `/teams/{abbr}` (lowercase, e.g. `/teams/lal`) and a `/teams`
 - [x] `/teams` index: both conferences, each team with its record, rating and playoff chance
 - [x] Routing: any casing of the abbreviation redirects to lowercase; unknown teams get "No such team"; skeleton in the page's shape; metadata, OG image and sitemap entries for all 31 pages
 - [x] Links: team names on `/odds`, `/game/[id]` and the results screen go to the team page
-- [ ] Mobile and reduced motion checked, Lighthouse on one team page, docs and PRD updated (done: mobile at 375 px, docs; still to do: Lighthouse, which isn't installed locally, and a reduced-motion pass in the browser)
+- [ ] Mobile and reduced motion checked, Lighthouse on one team page, docs and PRD updated (done: mobile at 375 px, Lighthouse, docs; still to do: a reduced-motion pass in the browser)
 
 Notes:
 - Built 2026-12-06 and checked against the dev database (its data runs through Nov 28): `/teams/lal`, `/teams/bos`, `/teams`, an unknown team, links from `/odds` and the game page, a phone width, and `pnpm build` (the 30 pages prerender as shells with the season streamed in).
 - Reading `params` at the top of the page (to redirect or 404 before streaming) trips Next 16's "instant navigation" check, so the page reads it inside `<Suspense>` like `/game/[id]`. That makes an unknown team a 200 with `noindex` (like unknown games), and the lowercase redirect moved to `proxy.ts`, which runs before rendering and stays a real 308.
 - `TeamOdds` gained `rating`, so `/teams` and the team OG image read the morning's ratings from the cached `getSeasonOdds()`; rank is computed per day in SQL (`rank() over (partition by as_of order by rating desc)`).
 - `/odds` team names are now links to the team pages; picking the trend chart's team is the dropdown only (clicking a row used to pick it).
+- Lighthouse 13, mobile, live `/teams/lal` (2026-12-06, 4 runs): performance 91–93 (median 91.5), best practices 100, SEO 100; FCP 0.9 s, LCP 3.2 s, blocking time 60–160 ms, CLS 0. Accessibility was 96: the number tiles put their notes in a `<p>` inside the `<dl>`; as a second `<dd>` it scores 100 (local production build).
 - `lib/teams.test.ts` fails on the uncommitted Phase 15 `shared/teams.json` (collar arrays and side-stripe objects in the jersey colorways), not on this phase.
 
 ## Later ideas
