@@ -25,6 +25,8 @@ export interface TeamOdds {
   confFinalsProb: number;
   finalsProb: number;
   titleProb: number;
+  /** Elo rating going into the simulation's day. */
+  rating: number;
 }
 
 export interface OddsPoint {

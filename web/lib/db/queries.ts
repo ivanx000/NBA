@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, inArray, lte, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, lte, or, sql } from "drizzle-orm";
 import { cacheLife } from "next/cache";
 
 import { leagueAdvanced, type PlayerAdvanced, playerAdvanced, type PlayerTotals, type TeamTotals } from "@/lib/advanced-stats";
@@ -8,8 +8,9 @@ import type { SeasonOddsReport, TeamOdds } from "@/lib/odds";
 import type { GradedGame } from "@/lib/performance";
 import { type GamePlayers, NO_PLAYERS, type PlayerLine } from "@/lib/players";
 import type { GameAdvanced, GameExtras, GameStatus, Slate, SlateGame, SlateTeam } from "@/lib/slate";
+import { leagueAverage, type RatingPoint, type TeamGame, type TeamPageData } from "@/lib/team-page";
 import { headToHead, type PastGame, type RecentGame, recentGames, seriesGames, teamStats } from "@/lib/team-stats";
-import { requireTeam } from "@/lib/teams";
+import { getTeam, requireTeam } from "@/lib/teams";
 
 import type { Db } from "./client";
 import { currentGamePredictions, currentPlayerProjections, games } from "./schema";
@@ -392,6 +393,32 @@ export async function getGradedSeasons(): Promise<SeasonGrades[]> {
   return fetchGradedSeasons(getDb());
 }
 
+/** One season_odds row (joined with teams) as the page's type. */
+function toTeamOdds(r: Record<string, unknown>): TeamOdds {
+  return {
+    teamId: n(r.team_id),
+    abbr: String(r.abbr),
+    city: String(r.city),
+    name: String(r.name),
+    conference: r.conference === "West" ? "West" : "East",
+    winsNow: n(r.wins_now),
+    lossesNow: n(r.losses_now),
+    winsMean: n(r.wins_mean),
+    lossesMean: n(r.losses_mean),
+    winsP10: n(r.wins_p10),
+    winsP90: n(r.wins_p90),
+    seedProbs: (r.seed_probs as unknown[]).map(Number),
+    top6Prob: n(r.top6_prob),
+    playinProb: n(r.playin_prob),
+    playoffProb: n(r.playoff_prob),
+    round2Prob: n(r.round2_prob),
+    confFinalsProb: n(r.conf_finals_prob),
+    finalsProb: n(r.finals_prob),
+    titleProb: n(r.title_prob),
+    rating: n(r.rating),
+  };
+}
+
 /**
  * The newest season odds (season_odds), the set from about a week earlier for the change column,
  * and every day's playoff and title chances this season for the trend chart. Null before the
@@ -418,28 +445,7 @@ export async function fetchSeasonOdds(db: Db): Promise<SeasonOddsReport | null> 
     db.execute(sql`select as_of::text as as_of, team_id, playoff_prob, title_prob from season_odds
       where season = ${season} order by as_of`),
   ]);
-  const toTeam = (r: Record<string, unknown>): TeamOdds => ({
-    teamId: n(r.team_id),
-    abbr: String(r.abbr),
-    city: String(r.city),
-    name: String(r.name),
-    conference: r.conference === "West" ? "West" : "East",
-    winsNow: n(r.wins_now),
-    lossesNow: n(r.losses_now),
-    winsMean: n(r.wins_mean),
-    lossesMean: n(r.losses_mean),
-    winsP10: n(r.wins_p10),
-    winsP90: n(r.wins_p90),
-    seedProbs: (r.seed_probs as unknown[]).map(Number),
-    top6Prob: n(r.top6_prob),
-    playinProb: n(r.playin_prob),
-    playoffProb: n(r.playoff_prob),
-    round2Prob: n(r.round2_prob),
-    confFinalsProb: n(r.conf_finals_prob),
-    finalsProb: n(r.finals_prob),
-    titleProb: n(r.title_prob),
-  });
-  const teams = rows<Record<string, unknown>>(now).map(toTeam);
+  const teams = rows<Record<string, unknown>>(now).map(toTeamOdds);
   const first = rows<Record<string, unknown>>(now)[0];
   return {
     season,
@@ -449,7 +455,7 @@ export async function fetchSeasonOdds(db: Db): Promise<SeasonOddsReport | null> 
     teams,
     weekAgo:
       before && prior
-        ? { asOf: String(prior), teams: Object.fromEntries(rows<Record<string, unknown>>(before).map((r) => [n(r.team_id), toTeam(r)])) }
+        ? { asOf: String(prior), teams: Object.fromEntries(rows<Record<string, unknown>>(before).map((r) => [n(r.team_id), toTeamOdds(r)])) }
         : null,
     history: rows<{ as_of: string; team_id: number; playoff_prob: number; title_prob: number }>(hist).map((r) => ({
       asOf: String(r.as_of),
@@ -466,4 +472,76 @@ export async function getSeasonOdds(): Promise<SeasonOddsReport | null> {
   cacheLife("hours");
   const { getDb } = await import("./client");
   return fetchSeasonOdds(getDb());
+}
+
+/**
+ * One team's season for /teams/[abbr]: its season_odds days (rating, rank among the teams that
+ * day, odds), its games with their current pregame predictions, and its advanced stats before
+ * ``today``. Null for an unknown team. Uncached.
+ */
+export async function fetchTeamPage(db: Db, abbr: string, today: string): Promise<TeamPageData | null> {
+  const t = getTeam(abbr);
+  if (!t) return null;
+  const season = seasonFor(today);
+  const [oddsRows, gameRows, totals] = await Promise.all([
+    db.execute(sql`select * from (
+        select o.*, t.abbr, t.city, t.name, t.conference, o.as_of::text as day,
+               rank() over (partition by o.as_of order by o.rating desc) as rating_rank
+          from season_odds o join teams t on t.team_id = o.team_id
+         where o.season = ${season}) r
+       where r.team_id = ${t.team_id} order by r.as_of`),
+    selectGames(db)
+      .where(and(eq(games.season, season), or(eq(games.homeTeamId, t.team_id), eq(games.awayTeamId, t.team_id))))
+      .orderBy(asc(games.gameDate), asc(games.tipoffUtc), asc(games.gameId)),
+    teamTotals(db, today),
+  ]);
+  const days = rows<Record<string, unknown>>(oddsRows);
+  const ratings: RatingPoint[] = days.map((r) => ({ asOf: String(r.day), rating: n(r.rating), rank: n(r.rating_rank) }));
+  const latest = days.at(-1);
+  const iso = (d: Date | string | null) => (d ? new Date(d).toISOString() : null);
+  const teamGames: TeamGame[] = gameRows.map((g) => {
+    const atHome = g.homeTeamId === t.team_id;
+    const mine = atHome ? g.homeScore : g.awayScore;
+    const theirs = atHome ? g.awayScore : g.homeScore;
+    const side = (p: number | null | undefined) => (p === null || p === undefined ? null : atHome ? p : 1 - p);
+    return {
+      gameId: g.gameId,
+      gameDate: String(g.gameDate),
+      tipoffUtc: iso(g.tipoffUtc),
+      status: g.status as TeamGame["status"],
+      seasonType: g.seasonType,
+      atHome,
+      opponentId: Number(atHome ? g.awayTeamId : g.homeTeamId),
+      pointsFor: mine ?? null,
+      pointsAgainst: theirs ?? null,
+      winProb: side(g.homeWinProb),
+      eloWinProb: side(g.eloHomeWinProb),
+      source: g.source === "live" ? "live" : g.source === "backfill" ? "backfill" : null,
+    };
+  });
+  const league = leagueAdvanced(totals);
+  return {
+    team: { teamId: t.team_id, abbr: t.abbr, city: t.city, name: t.name, conference: t.conference, division: t.division },
+    season,
+    asOf: latest ? String(latest.day) : null,
+    odds: latest ? toTeamOdds(latest) : null,
+    oddsHistory: days.map((r) => ({
+      asOf: String(r.day),
+      teamId: t.team_id,
+      playoffProb: n(r.playoff_prob),
+      titleProb: n(r.title_prob),
+    })),
+    ratings,
+    games: teamGames,
+    advanced: league.get(t.team_id) ?? null,
+    leagueAverage: leagueAverage(league.values()),
+  };
+}
+
+/** Cached team page (ratings and odds change once a morning; results a few times a day). */
+export async function getTeamPage(abbr: string, today: string): Promise<TeamPageData | null> {
+  "use cache";
+  cacheLife("hours");
+  const { getDb } = await import("./client");
+  return fetchTeamPage(getDb(), abbr, today);
 }

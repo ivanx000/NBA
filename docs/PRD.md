@@ -84,7 +84,8 @@ Top nav: **Predict** (home) · **How it works** · **Model performance** · **Se
 | `/odds` | Everyone | Season odds from 10,000 simulations of the rest of the season, updated each morning: both conferences' tables (record, projected record with an 80% range, the chance of every seed, the play-in, the playoffs, the conference finals and the title, and the change over a week) and one team's playoff and title chances over the season. |
 | `/docs` + `/docs/[slug]` | Technical | MDX docs: architecture, data pipeline, features, leakage prevention, models and experiments, evaluation, MLOps, 3D asset pipeline, tech stack. Sidebar nav. |
 | `/game/[id]` | Stats-curious | Static full breakdown of one game: everything in the overlay plus full player tables, team recent form charts, and head-to-head. Shareable, with an OG image. |
-| `/teams/[abbr]` | (v1.1, optional) | A team's predicted vs actual results this season, and how the model rates them over time. |
+| `/teams` | Everyone | All 30 teams by conference, each with its record, Elo rating and playoff chance. Not in the nav: reached from team names elsewhere (Phase 17). |
+| `/teams/[abbr]` | Everyone | One team this season (lowercase abbreviation, e.g. `/teams/lal`; other casings redirect): its daily Elo rating and league rank, its season odds and how they moved, every game with the model's pick and whether it was right (and the model's record on this team vs Elo), upcoming games with their predictions, and advanced stats vs league average. Team names on `/odds`, game pages and the results screen link here. No logos. |
 
 ### 3.5 Footer
 On every page except home: data source credit · GitHub link. The home page is a full-screen 3D room with no footer bar. The "unofficial fan project, not affiliated with the NBA" disclaimer appears once, on Docs → Limitations, not on every screen (the user's decision, Nov 2026).

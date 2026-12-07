@@ -99,7 +99,7 @@
   text-align: left;
 }
 .odds-team:hover .odds-team__abbr,
-.odds-team[aria-pressed="true"] .odds-team__abbr {
+.odds-team:focus-visible .odds-team__abbr {
   color: var(--blue-hi);
 }
 .odds-team__dot {

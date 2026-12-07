@@ -23,6 +23,7 @@ function team(over: Partial<TeamOdds>): TeamOdds {
     confFinalsProb: 0.3,
     finalsProb: 0.2,
     titleProb: 0.1,
+    rating: 1500,
     ...over,
   };
 }

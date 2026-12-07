@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { type CSSProperties, type KeyboardEvent, useEffect, useRef, useState } from "react";
 
 import { FinalBadge } from "@/components/game/final-badge";
@@ -8,6 +9,7 @@ import { shortDate, tipoffET } from "@/lib/dates";
 import type { Side } from "@/lib/scene-store";
 import { type GameExtras, predictedWinner, type SlateGame, verdict, winProb } from "@/lib/slate";
 import { hologramMatchup, readableTeamColor } from "@/lib/team-colors";
+import { teamPath } from "@/lib/team-page";
 import { requireTeam } from "@/lib/teams";
 
 import {
@@ -211,7 +213,11 @@ export function ResultsView({
                   <p className="eyebrow results__muted">
                     {shown.city} · {viewing === "home" ? "Home" : "Away"}
                   </p>
-                  <h3 className="results__team-name">{shown.name}</h3>
+                  <h3 className="results__team-name">
+                    <Link href={teamPath(shown.abbr)} className="team-name-link" title={`${shown.city} ${shown.name}: the season`}>
+                      {shown.name}
+                    </Link>
+                  </h3>
                   <RecordDonuts stats={shown.stats} />
                   <div className="results__chips">
                     {shown.stats.streak && (

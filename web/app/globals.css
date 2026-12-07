@@ -367,3 +367,16 @@ html.has-cursor .cursor.is-on {
   width: 22px;
   height: 22px;
 }
+
+/* A team's name that opens its page (/teams/[abbr]): plain until hovered or focused. */
+.team-name-link {
+  text-decoration: underline;
+  text-decoration-color: transparent;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.18em;
+  transition: text-decoration-color 0.2s ease;
+}
+.team-name-link:hover,
+.team-name-link:focus-visible {
+  text-decoration-color: var(--team, var(--blue-hi));
+}

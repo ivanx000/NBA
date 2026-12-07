@@ -90,3 +90,30 @@ export function PerformanceSkeleton() {
     </Skeleton>
   );
 }
+
+/** /teams/[abbr] while the season loads: the number tiles, then a chart (and the title first). */
+export function TeamSkeleton({ header = false }: { header?: boolean }) {
+  return (
+    <Skeleton label="Loading the team's season">
+      {header && (
+        <>
+          <Bone w="12rem" h="0.7rem" />
+          <Bone w="min(28rem, 85%)" h="3.6rem" className="skeleton__title" />
+        </>
+      )}
+      <div className="skeleton__four">
+        {[0, 1, 2, 3].map((i) => (
+          <Panel key={i}>
+            <Bone w="50%" h="0.55rem" />
+            <Bone w="65%" h="2rem" />
+            <Bone w="80%" h="0.55rem" />
+          </Panel>
+        ))}
+      </div>
+      <Panel>
+        <Bone w="10rem" h="0.6rem" />
+        <Bone h="14rem" className="skeleton__chart" />
+      </Panel>
+    </Skeleton>
+  );
+}

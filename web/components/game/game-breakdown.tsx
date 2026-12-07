@@ -6,6 +6,7 @@ import { shortDate, tipoffET } from "@/lib/dates";
 import { predictedWinner, type Side, type SlateTeam, winProb } from "@/lib/slate";
 import { hologramMatchup, readableTeamColor } from "@/lib/team-colors";
 import type { RecentGame } from "@/lib/team-stats";
+import { teamPath } from "@/lib/team-page";
 import { requireTeam } from "@/lib/teams";
 
 import { FactorBars } from "./factor-bars";
@@ -49,7 +50,11 @@ function TeamColumn({ team, side, form, picked }: { team: SlateTeam; side: Side;
         {team.city} · {side === "home" ? "Home" : "Away"}
         {picked && " · Model's pick"}
       </p>
-      <h2 className="breakdown__team-name">{team.name}</h2>
+      <h2 className="breakdown__team-name">
+        <Link href={teamPath(team.abbr)} className="team-name-link" title={`${team.city} ${team.name}: the season`}>
+          {team.name}
+        </Link>
+      </h2>
       <TeamNumbers stats={team.stats} />
       <h3 className="breakdown__h3">Last 10</h3>
       <Form games={form} />

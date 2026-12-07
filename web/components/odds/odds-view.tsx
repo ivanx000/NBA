@@ -11,12 +11,14 @@ import {
   fmtDelta,
   fmtProb,
   likeliestSeed,
+  type OddsPoint,
   projectedRecord,
   type SeasonOddsReport,
   type TeamOdds,
   teamHistory,
 } from "@/lib/odds";
 import { readableTeamColor } from "@/lib/team-colors";
+import { teamPath } from "@/lib/team-page";
 import { type Conference, requireTeam } from "@/lib/teams";
 
 import "./odds.css";
@@ -31,7 +33,7 @@ function zone(i: number): "top6" | "playin" | "out" {
 }
 
 /** 15 cells, one per seed, shaded by how often the team finished there. */
-function SeedStrip({ team }: { team: TeamOdds }) {
+export function SeedStrip({ team }: { team: TeamOdds }) {
   const seed = likeliestSeed(team);
   return (
     <span className="odds-seeds" role="img" aria-label={`Likeliest seed ${seed} (${fmtProb(team.seedProbs[seed - 1])})`}>
@@ -52,12 +54,10 @@ function ConferenceTable({
   conference,
   report,
   selected,
-  select,
 }: {
   conference: Conference;
   report: SeasonOddsReport;
   selected: number;
-  select: (teamId: number) => void;
 }) {
   const rows = conferenceTable(report.teams, conference);
   const before = report.weekAgo?.teams;
@@ -107,11 +107,11 @@ function ConferenceTable({
                 <tr key={t.teamId} data-zone={zone(i)} data-selected={t.teamId === selected || undefined}>
                   <td className="tabular odds-muted">{i + 1}</td>
                   <td>
-                    <button type="button" className="odds-team" onClick={() => select(t.teamId)} aria-pressed={t.teamId === selected}>
+                    <Link href={teamPath(t.abbr)} className="odds-team">
                       <span className="odds-team__dot" style={{ background: readableTeamColor(team) }} aria-hidden />
                       <span className="odds-team__abbr">{t.abbr}</span>
                       <span className="odds-team__name">{t.name}</span>
-                    </button>
+                    </Link>
                   </td>
                   <td className="tabular odds-muted">
                     {t.winsNow}–{t.lossesNow}
@@ -140,35 +140,15 @@ function ConferenceTable({
   );
 }
 
-function Trend({ report, teamId, select }: { report: SeasonOddsReport; teamId: number; select: (id: number) => void }) {
+/** One team's playoff and title chances over the season, with its legend. */
+export function OddsTrendPlot({ data, label }: { data: OddsPoint[]; label: string }) {
   const reduced = useReducedMotion();
-  const data = useMemo(() => teamHistory(report.history, teamId), [report.history, teamId]);
-  const team = requireTeam(teamId);
-  const sorted = useMemo(() => [...report.teams].sort((a, b) => a.abbr.localeCompare(b.abbr)), [report.teams]);
   return (
-    <section className="odds-trend" aria-labelledby="trend">
-      <div className="odds-trend__head">
-        <h2 id="trend" className="eyebrow">
-          Over the season
-        </h2>
-        <label className="odds-select">
-          <span className="sr-only">Team</span>
-          <select value={teamId} onChange={(e) => select(Number(e.target.value))}>
-            {sorted.map((t) => (
-              <option key={t.teamId} value={t.teamId}>
-                {t.city} {t.name}
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
-      <p className="odds-muted odds-small">
-        {team.city} {team.name}: the chance of making the playoffs and of winning the title, as each morning&apos;s simulation saw it.
-      </p>
+    <>
       <div
         className="odds-trend__plot"
         role="img"
-        aria-label={`${team.name}: playoff chance ${fmtProb(data.at(-1)?.playoffProb ?? 0)}, title chance ${fmtProb(data.at(-1)?.titleProb ?? 0)}.`}
+        aria-label={`${label}: playoff chance ${fmtProb(data.at(-1)?.playoffProb ?? 0)}, title chance ${fmtProb(data.at(-1)?.titleProb ?? 0)}.`}
       >
         <ResponsiveContainer width="100%" height={260}>
           <LineChart data={data} margin={{ top: 10, right: 12, bottom: 0, left: -12 }}>
@@ -195,6 +175,35 @@ function Trend({ report, teamId, select }: { report: SeasonOddsReport; teamId: n
       <p className="odds-legend">
         <span className="odds-legend__playoffs" /> Playoffs <span className="odds-legend__title" /> Title
       </p>
+    </>
+  );
+}
+
+function Trend({ report, teamId, select }: { report: SeasonOddsReport; teamId: number; select: (id: number) => void }) {
+  const data = useMemo(() => teamHistory(report.history, teamId), [report.history, teamId]);
+  const team = requireTeam(teamId);
+  const sorted = useMemo(() => [...report.teams].sort((a, b) => a.abbr.localeCompare(b.abbr)), [report.teams]);
+  return (
+    <section className="odds-trend" aria-labelledby="trend">
+      <div className="odds-trend__head">
+        <h2 id="trend" className="eyebrow">
+          Over the season
+        </h2>
+        <label className="odds-select">
+          <span className="sr-only">Team</span>
+          <select value={teamId} onChange={(e) => select(Number(e.target.value))}>
+            {sorted.map((t) => (
+              <option key={t.teamId} value={t.teamId}>
+                {t.city} {t.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <p className="odds-muted odds-small">
+        {team.city} {team.name}: the chance of making the playoffs and of winning the title, as each morning&apos;s simulation saw it.
+      </p>
+      <OddsTrendPlot data={data} label={team.name} />
     </section>
   );
 }
@@ -214,7 +223,7 @@ export function OddsView({ report }: { report: SeasonOddsReport }) {
         playoffs, 7–10 play in. &ldquo;—&rdquo; means it happened in none of them. <Link href="/docs/season-odds">How it works</Link>
       </p>
       {CONFERENCES.map((c) => (
-        <ConferenceTable key={c} conference={c} report={report} selected={selected} select={select} />
+        <ConferenceTable key={c} conference={c} report={report} selected={selected} />
       ))}
       <Trend report={report} teamId={selected} select={select} />
     </div>

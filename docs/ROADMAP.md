@@ -353,7 +353,25 @@ Notes:
 - `season_odds` is reflected in `publish/odds.py`, not in `tipoff.db.tables()`, so a database without the migration only fails the odds step (caught), never the predictions.
 - Prod already had `0005` when the deploy was checked off (the morning cloud run had written its day), so `drizzle-kit migrate` had nothing to apply. The backfill re-wrote that day with the same `simulate_day` and 10,000 sims. `.env` can't be `source`d in zsh (an unquoted `&`): point `DATABASE_URL` at prod with `process.loadEnvFile` in Node instead.
 
+## Phase 17: Team pages
+A page per team at `/teams/{abbr}` (lowercase, e.g. `/teams/lal`) and a `/teams` index of all 30 by conference (the user's choices, 2026-12-06). This season only, from data already in Postgres: no new model, pipeline step or migration. No logos (CLAUDE.md): city, nickname and colors, as elsewhere. Reached from team names on `/odds`, game pages and the results screen; no new nav item.
+- [x] Data: `getTeamPage(abbr)` in `lib/db/queries.ts` (`'use cache'`, `cacheLife("hours")`): the team's daily `season_odds` rows (rating, rank among the 30 that day, odds), its games this season with `current_game_predictions` (graded and upcoming), and season totals from `team_game_stats`; pure helpers in `lib/team-page.ts` + Vitest
+- [x] Rating over time: daily Elo rating against the 1500 line, today's rank and the best and worst since the first simulation
+- [x] Season odds: today's projected record (80% range), seed odds, playoff and title chances, and the playoff/title chart over the season (reuse the `/odds` one)
+- [x] Results vs picks: every game this season with the score, the model's pick and probability, right or wrong; the model's record and log loss on this team's games vs Elo; each row links to `/game/[id]`
+- [x] Upcoming games with their published predictions, and season advanced stats vs league average (reuse `lib/advanced-stats.ts`)
+- [x] `/teams` index: both conferences, each team with its record, rating and playoff chance
+- [x] Routing: any casing of the abbreviation redirects to lowercase; unknown teams get "No such team"; skeleton in the page's shape; metadata, OG image and sitemap entries for all 31 pages
+- [x] Links: team names on `/odds`, `/game/[id]` and the results screen go to the team page
+- [ ] Mobile and reduced motion checked, Lighthouse on one team page, docs and PRD updated (done: mobile at 375 px, docs; still to do: Lighthouse, which isn't installed locally, and a reduced-motion pass in the browser)
+
+Notes:
+- Built 2026-12-06 and checked against the dev database (its data runs through Nov 28): `/teams/lal`, `/teams/bos`, `/teams`, an unknown team, links from `/odds` and the game page, a phone width, and `pnpm build` (the 30 pages prerender as shells with the season streamed in).
+- Reading `params` at the top of the page (to redirect or 404 before streaming) trips Next 16's "instant navigation" check, so the page reads it inside `<Suspense>` like `/game/[id]`. That makes an unknown team a 200 with `noindex` (like unknown games), and the lowercase redirect moved to `proxy.ts`, which runs before rendering and stays a real 308.
+- `TeamOdds` gained `rating`, so `/teams` and the team OG image read the morning's ratings from the cached `getSeasonOdds()`; rank is computed per day in SQL (`rank() over (partition by as_of order by rating desc)`).
+- `/odds` team names are now links to the team pages; picking the trend chart's team is the dropdown only (clicking a row used to pick it).
+- `lib/teams.test.ts` fails on the uncommitted Phase 15 `shared/teams.json` (collar arrays and side-stripe objects in the jersey colorways), not on this phase.
+
 ## Later ideas
 - Predicted final score / spread (regression model)
 - Live in-game win probability using play-by-play from cdn.nba.com
-- Team pages with model rating over time
