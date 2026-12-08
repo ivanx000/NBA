@@ -17,9 +17,12 @@ import pytest
 from synthetic import make_league
 from tipoff.config import STAGED_DIR
 from tipoff.features.build import build_features
-from tipoff.features.columns import FEATURE_COLUMNS
+from tipoff.features.columns import FEATURE_COLUMNS, SCORE_FEATURE_COLUMNS
 from tipoff.features.elo import EloParams
 from tipoff.features.timeline import prepare_games, team_timeline
+
+# Every input, the projected score's (league level, home-plus-away sums) included.
+INPUTS = [*FEATURE_COLUMNS, *SCORE_FEATURE_COLUMNS]
 
 PARAMS = EloParams(k=15, home_adv=0, hfa_mode="rolling", carryover=0.6, mov=True)
 
@@ -74,12 +77,10 @@ def test_perturbing_a_days_results_never_changes_that_days_rows(league, full):
     for day in _check_dates(league):
         perturbed = _build(_perturb(league, day))
         ids = full.index[full["game_date"] == day]
-        pd.testing.assert_frame_equal(full.loc[ids, FEATURE_COLUMNS],
-                                      perturbed.loc[ids, FEATURE_COLUMNS])  # fmt: skip
+        pd.testing.assert_frame_equal(full.loc[ids, INPUTS],
+                                      perturbed.loc[ids, INPUTS])  # fmt: skip
         later = full.index[full["game_date"] > day]
-        assert not np.allclose(
-            full.loc[later, FEATURE_COLUMNS], perturbed.loc[later, FEATURE_COLUMNS]
-        )
+        assert not np.allclose(full.loc[later, INPUTS], perturbed.loc[later, INPUTS])
 
 
 def _truncation_check(league, full, day, first_season="2015-16"):
@@ -90,8 +91,8 @@ def _truncation_check(league, full, day, first_season="2015-16"):
     truncated = _build(before, upcoming=upcoming, first_season=first_season)
     ids = upcoming["game_id"]
     assert not truncated.loc[ids, "played"].any()
-    pd.testing.assert_frame_equal(full.loc[ids, FEATURE_COLUMNS],
-                                  truncated.loc[ids, FEATURE_COLUMNS])  # fmt: skip
+    pd.testing.assert_frame_equal(full.loc[ids, INPUTS],
+                                  truncated.loc[ids, INPUTS])  # fmt: skip
 
 
 def test_truncating_the_future_gives_identical_rows(league, full):

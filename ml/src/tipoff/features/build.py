@@ -4,6 +4,8 @@ Columns:
 - keys: game_id, season, season_type, game_date, home_team_id, away_team_id, is_neutral, played
 - target: home_win (missing for games not yet played)
 - features (FEATURE_COLUMNS): home-minus-away differences plus a few raw values
+- projected score (Phase 18): targets SCORE_TARGETS (home margin, total points; missing for games
+  not yet played) and SCORE_FEATURE_COLUMNS (the league's scoring level, home-plus-away sums)
 
 The same code builds rows for scheduled games (pass ``upcoming``), so training and prediction
 features can't drift apart. All inputs to a row come from earlier dates
@@ -17,6 +19,7 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 from tipoff.config import FEATURES_DIR, FIRST_SEASON, STAGED_DIR
@@ -25,7 +28,11 @@ from tipoff.features.columns import (
     DIFF_SOURCES,
     FEATURE_COLUMNS,
     KEY_COLUMNS,
+    LEAGUE_LEVEL_GAMES,
     RAW_SOURCES,
+    SCORE_FEATURE_COLUMNS,
+    SCORE_TARGETS,
+    SUM_SOURCES,
     TARGET,
 )
 from tipoff.features.elo import EloParams, run_elo
@@ -137,19 +144,57 @@ def build_features(
     for c in RAW_SOURCES:
         out[f"home_{c}"] = home[c]
         out[f"away_{c}"] = away[c]
+    hp, ap = (rows[c].astype("Float64").to_numpy(dtype=float, na_value=np.nan)
+              for c in ("home_pts", "away_pts"))  # fmt: skip
+    out["home_margin"] = hp - ap
+    out["total_pts"] = hp + ap
+    out.loc[~rows["played"].astype(bool), SCORE_TARGETS] = float("nan")
+    level = league_level(games, t.tl).reindex(rows["game_date"].to_numpy())
+    for c in level.columns:
+        out[c] = level[c].to_numpy()
+    for c in SUM_SOURCES:
+        out[f"sum_{c}"] = home[c] + away[c]
     out = out.reset_index()
-    out[FEATURE_COLUMNS] = out[FEATURE_COLUMNS].astype(float)
+    cols = [*FEATURE_COLUMNS, *SCORE_FEATURE_COLUMNS]
+    out[cols] = out[cols].astype(float)
     return (
-        out[[*KEY_COLUMNS, TARGET, *FEATURE_COLUMNS]]
+        out[[*KEY_COLUMNS, TARGET, *SCORE_TARGETS, *FEATURE_COLUMNS, *SCORE_FEATURE_COLUMNS]]
         .sort_values(["game_date", "game_id"])
         .reset_index(drop=True)
     )
 
 
+def league_level(games: pd.DataFrame, tl: pd.DataFrame,
+                 n: int = LEAGUE_LEVEL_GAMES) -> pd.DataFrame:  # fmt: skip
+    """The league's scoring level going into each date: mean total points and pace over the last
+    ``n`` regular-season games played on strictly earlier dates. Indexed by every game date."""
+    reg = games[games["played"].astype(bool) & (games["season_type"] == "regular")]
+    pace = tl[tl["played"]].groupby("game_id")["pace"].mean()
+    played = pd.DataFrame({
+        "game_date": reg["game_date"].to_numpy(),
+        "total": (reg["home_pts"] + reg["away_pts"]).astype(float).to_numpy(),
+        "pace": pace.reindex(reg["game_id"]).to_numpy(),
+    }).sort_values("game_date", kind="stable")  # fmt: skip
+    dates = pd.DatetimeIndex(sorted(games["game_date"].unique()))
+    # Games before each date (strictly earlier), then the mean of the last n of them.
+    k = np.searchsorted(played["game_date"].to_numpy(), dates.to_numpy(), side="left")
+    out = {}
+    for name, col in (("league_total_pts", "total"), ("league_pace", "pace")):
+        v = played[col].to_numpy()
+        ok = ~np.isnan(v)
+        cs, cn = np.r_[0.0, np.cumsum(np.where(ok, v, 0.0))], np.r_[0, np.cumsum(ok)]
+        lo = np.maximum(k - n, 0)
+        cnt = cn[k] - cn[lo]
+        with np.errstate(invalid="ignore", divide="ignore"):
+            out[name] = np.where(cnt > 0, (cs[k] - cs[lo]) / cnt, np.nan)
+    return pd.DataFrame(out, index=dates)
+
+
 # Bump whenever a feature's definition changes (the hash must change with it).
 # v1: stats.nba.com advanced ratings. v2: box-score possession formula for pace and ratings.
 # v3: lineup strength (features/lineup.py). v4: the official injury report (features/injury.py).
-FEATURES_VERSION = 4
+# v5: projected-score targets and features (league scoring level, home-plus-away sums).
+FEATURES_VERSION = 5
 
 
 def features_hash(df: pd.DataFrame, elo_params: EloParams) -> str:

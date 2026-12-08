@@ -43,3 +43,31 @@ ANCHOR_FEATURES = [
     or any(k in c for k in ("rest_days", "b2b", "three_in_four", "travel_km", "tz_crossed",
                              "games_last7", "out_min_share", "star_out"))
 ]  # fmt: skip
+
+# --- Projected score (Phase 18) -----------------------------------------------------------------
+# Targets, filled only for played games: the home margin and the total (overtime points included).
+SCORE_TARGETS = ["home_margin", "total_pts"]
+
+# Team-level values added home plus away: both teams' pace and efficiency set the game's total.
+SUM_SOURCES = [
+    f"{s}_{w}"
+    for w in ("std", "l10")
+    for s in ("pace", "off_rating", "def_rating", "efg", "opp_efg", "tov_pct", "opp_tov_pct",
+              "oreb_pct", "dreb_pct", "ft_rate", "opp_ft_rate")
+]  # fmt: skip
+
+# The league's scoring level going into the day: mean points and pace per game over the last
+# LEAGUE_LEVEL_GAMES games played on earlier dates (features/build.py). The total model's anchor.
+LEAGUE_COLUMNS = ["league_total_pts", "league_pace"]
+LEAGUE_LEVEL_GAMES = 300
+
+SCORE_FEATURE_COLUMNS = [*LEAGUE_COLUMNS, *(f"sum_{c}" for c in SUM_SOURCES)]
+
+# The total model's adjustments on top of the league level: both teams' pace and efficiency,
+# schedule fatigue, availability and the point in the season.
+TOTAL_FEATURES = [
+    *(f"sum_{c}" for c in SUM_SOURCES),
+    "season_progress", "is_neutral_f",
+    *(f"{side}_{c}" for c in ("rest_days", "b2b", "three_in_four", "out_min_share", "star_out")
+      for side in ("home", "away")),
+]  # fmt: skip

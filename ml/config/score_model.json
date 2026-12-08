@@ -1,0 +1,87 @@
+{
+  "margin": {
+    "kind": "anchored",
+    "sigma": 13.5951,
+    "lambda": 300.0,
+    "anchor": "elo_diff",
+    "alpha": 1000.0,
+    "lgbm_params": {
+      "n_estimators": 250,
+      "learning_rate": 0.059555086085832994,
+      "num_leaves": 5,
+      "min_child_samples": 43,
+      "subsample": 0.715515285012823,
+      "colsample_bytree": 0.6774842764292435,
+      "reg_alpha": 0.4404196489787474,
+      "reg_lambda": 0.031091199442340744,
+      "subsample_freq": 1
+    },
+    "rolling_rmse": {
+      "even": 15.1194,
+      "home": 15.0151,
+      "elo": 13.8186,
+      "anchored": 13.5951,
+      "ridge": 13.6492,
+      "lgbm": 13.6959
+    },
+    "rolling_mae": {
+      "even": 12.0945,
+      "home": 11.924,
+      "elo": 10.8267,
+      "anchored": 10.6492,
+      "ridge": 10.6944,
+      "lgbm": 10.7224
+    },
+    "coverage_80": 0.8116
+  },
+  "total": {
+    "kind": "anchored",
+    "sigma": 18.7381,
+    "lambda": 1000.0,
+    "anchor": "league_total_pts",
+    "alpha": 1000.0,
+    "lgbm_params": {
+      "n_estimators": 200,
+      "learning_rate": 0.052300893712231726,
+      "num_leaves": 4,
+      "min_child_samples": 68,
+      "subsample": 0.5213319806900693,
+      "colsample_bytree": 0.581597944766103,
+      "reg_alpha": 0.006026987725481532,
+      "reg_lambda": 0.7068074193430334,
+      "subsample_freq": 1
+    },
+    "rolling_rmse": {
+      "level": 19.8747,
+      "last_season": 20.2913,
+      "anchored": 18.7381,
+      "ridge": 18.7531,
+      "lgbm": 18.8639
+    },
+    "rolling_mae": {
+      "level": 15.7518,
+      "last_season": 16.0732,
+      "anchored": 14.8501,
+      "ridge": 14.8676,
+      "lgbm": 14.9501
+    },
+    "coverage_80": 0.801
+  },
+  "selected_on": "rolling 2019-20..2024-25",
+  "team_points": {
+    "champion_mae": 9.2123,
+    "baseline_mae": 9.6206
+  },
+  "win_model_agreement": {
+    "disagree_rate": 0.0357,
+    "disagree_rate_not_even": 0.0029,
+    "even_rate": 0.1286,
+    "corr_with_win_logit": 0.9928,
+    "margin_win_log_loss": 0.6192,
+    "elo_margin_win_log_loss": 0.6297,
+    "win_model_log_loss": 0.6186,
+    "margin_pick_accuracy": 0.66,
+    "win_model_accuracy": 0.66
+  },
+  "features_hash": "3ebafed3b7e2e29f"
+}

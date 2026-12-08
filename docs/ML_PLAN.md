@@ -200,6 +200,17 @@ LogReg's C was picked on validation (the strongest regularization within 0.0001 
 
 **Test season 2025-26** (run once after the choice; `ml/reports/season_sim_test_2025-26.md`; `--test` refuses a second run without `--force-retest`): hot 0.1159 / 0.0817 / 0.0771 / 0.0359, flat 0.1017 / 0.0920 / 0.0987 / 0.0313. Mixed: better on the top 6 and conference finals, worse than the standings alone on making the playoffs and the title. Nothing was changed after it.
 
+## 6c. Projected score (Phase 18)
+
+Two regression models: the **home margin** and the **total points** (overtime included); home points = (total + margin) / 2, away = (total − margin) / 2. `ml/src/tipoff/models/score.py`, selection in `models/train_score.py`, settings in `ml/config/score_model.json`.
+
+- **Inputs** (features v5): the win model's inputs, plus the league's scoring level going into the day (mean total and pace over the last 300 regular-season games on earlier dates) and home-plus-away sums of pace and the four factors (season-to-date and last 10).
+- **Kinds:** Elo-anchored ridge, `y = a · anchor + b + w · z` with the L2 penalty on `w` only (closed form). The anchor is Elo's rating gap in points for the margin (on `ANCHOR_FEATURES`) and the league scoring level for the total (on `TOTAL_FEATURES`: the sums, rest, availability, point in the season). Against a plain ridge on every input and a LightGBM regressor (Optuna, 50 trials, on 2024-25).
+- **Baselines:** margin: even game, average home edge, Elo margin (a line in the rating gap, about 0.044 points per Elo point); total: the league scoring level, last season's mean.
+- **Selection:** pooled RMSE on rolling validation 2019-20..2024-25 (as the win model). σ = the champion's pooled out-of-time RMSE, for an 80% range (±1.28 σ) and the margin's implied win chance Φ(margin / σ).
+- **Result:** both champions are anchored. Margin RMSE 13.60 (Elo 13.82, even game 15.12), total 18.74 (league level 19.87); 6 of 6 seasons better than the baseline for each. Ranges cover 81.2% / 80.1%. The margin's favorite differs from the win model's in 3.6% of games, nearly all under 1 point (shown as "Even"). Source: `ml/reports/score_selection_validation.md`.
+- **Test season 2025-26, run once** (`tipoff evaluate --test --score`, `ml/reports/test_score_2025-26.md`): margin RMSE Elo 14.60, **anchored 14.26** (95% CI of the gap −0.48..−0.19), ridge 14.32, LightGBM 14.42; total league level 19.89, **anchored 18.99** (−1.24..−0.56), ridge 19.03, LightGBM 18.98. 80% ranges covered 78.5% and 79.3%. The margin's implied win chance scored 0.5872 log loss, the win model 0.5866. LightGBM edged the total champion on the test by 0.015; the champions stand as selected.
+
 ## 7. MLOps
 
 - **MLflow:** SQLite tracking store at `ml/mlflow.db`, artifacts in `ml/mlartifacts/` (both git-ignored); run `uv run mlflow ui --backend-store-uri sqlite:///mlflow.db` from `ml/`. Experiments `tipoff-game` and `tipoff-player`. Log params, metrics (val and test), the feature list, the data window, the calibration plot and SHAP summary plot as artifacts, and the model via `mlflow.sklearn` / `mlflow.lightgbm`.

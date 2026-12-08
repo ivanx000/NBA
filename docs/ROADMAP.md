@@ -374,6 +374,27 @@ Notes:
 - Reduced motion, checked 2026-12-07 in headless Chrome with `prefers-reduced-motion: reduce` emulated over CDP (dev server, `/teams/lal` and `/teams`): no animation runs while scrolling the page, hovered rows don't shift (`transform: none`, `0s` transitions), the charts draw without the line sweep, Recharts' tooltip stops sliding (its default follows the media query), and the custom cursor and pointer glow stay off. The same run without the setting shows each of those moving, so the check does see motion.
 - `lib/teams.test.ts` fails on the uncommitted Phase 15 `shared/teams.json` (collar arrays and side-stripe objects in the jersey colorways), not on this phase.
 
+## Phase 18: Projected score
+A projected final score for every game (the user's choices, 2026-12-08): two regression models, **margin** (home minus away) and **total**, combined as home = (total + margin) / 2, away = (total − margin) / 2. The margin is its own model, not a restatement of the win probability; on toss-ups the two can disagree, so margins under 1 point show as "Even" and the disagreement rate is reported. Wording is "projected score" and "margin": no sportsbook lines and no comparison to them. Shown on the game page, the results screen, `/performance` and the team pages.
+
+Bar to beat (2024-25 validation, home margin SD 14.7): even game MAE 12.75 / RMSE 15.96, average home edge 12.61 / 15.88, **Elo margin (0.044 points per Elo point) 11.04 / 14.12**; total, last season's league average: MAE 15.79 (scoring drifts: 205 a game in 2015-16, 231 in 2025-26).
+- [x] Targets and baselines: margin and total joined from staged games (regular season; overtime kept, flagged), baselines Elo margin and "even game" for the margin, last season's and the rolling league average for the total
+- [x] Margin model: Elo-anchored ridge (`margin = a · Elo margin + b + w · z` on `ANCHOR_FEATURES`, penalty on `w` only) against plain ridge and LightGBM; residual SD for an 80% range
+- [x] Total model: pace and offensive/defensive inputs plus the league's recent scoring level; ridge vs LightGBM
+- [x] Selection on rolling validation (2019-20..2024-25), pooled MAE and RMSE next to the baselines, logged to MLflow; settings in `ml/config/score_model.json`; how often the margin's favorite differs from the win model's
+- [x] The score models' one-time test on 2025-26 (after selection; never tuned on it): `tipoff evaluate --test --score`
+- [ ] Champion `tipoff-score@champion` (fit on everything), `tipoff state push`
+- [ ] Schema: `score_predictions` (game, model version, source, margin, total, range) and a `current_score_predictions` view; Drizzle migration; Python reflects it
+- [ ] Pipeline: `predict` and `publish` write scores (pregame-only guard), the cloud daily job runs it, weekly retrain covers it; backfill this season walk-forward
+- [ ] Site: projected score on the game page (and the actual beside it once final), the results screen, team pages' Coming up and results; `/performance` section grading margin and total vs Elo this season
+- [ ] Docs (ML_PLAN, ARCHITECTURE, PRD, DESIGN, the site's /docs), mobile and reduced motion checked, prod deploy
+
+Notes:
+- Features v5 (`FEATURES_VERSION = 5`): the table gains the targets (`home_margin`, `total_pts`, overtime points included) and `SCORE_FEATURE_COLUMNS`: the league's scoring level (mean total and pace over the last 300 regular-season games on earlier dates) and 22 home-plus-away sums of pace and the four factors. The win model's 72 inputs are unchanged, value for value; the leakage tests now cover the new inputs too.
+- Selection (`tipoff train --only score`, `ml/reports/score_selection_validation.md`, MLflow `tipoff-score`), pooled over 2019-20..2024-25 (7,059 games), RMSE: **margin** even game 15.12, average home edge 15.02, Elo margin 13.82, **anchored 13.60 (λ = 300; better than Elo in 6 of 6 seasons)**, ridge 13.65, LightGBM 13.70; **total** last season's mean 20.29, league level 19.87, **anchored 18.74 (λ = 1000; 6 of 6)**, ridge 18.75, LightGBM 18.86. Both anchored, like the win model; MAE margin 10.65 (Elo 10.83), total 14.85 (level 15.75), each team's points 9.21 (9.62).
+- The 80% ranges (±1.28 σ, σ = 13.60 and 18.74) cover 81.2% of margins and 80.1% of totals out of time.
+- The margin agrees with the win model: its implied win chance Φ(margin / σ) scores 0.6192 log loss against the win model's 0.6186 (uncalibrated; Elo's margin 0.6297), correlation 0.993 with its log-odds. The favorites differ in 3.6% of games, nearly all of them margins under 1 point (12.9% of games, shown as "Even"); outside those, 0.3%.
+- One-time test on 2025-26 (2026-12-08, `ml/reports/test_score_2025-26.md`; marker `test_score_2025-26.json`), all refit on 2015-16..2024-25, 1,230 games, RMSE: **margin** Elo 14.60, **anchored 14.26** (paired-bootstrap gap −0.48..−0.19), ridge 14.32, LightGBM 14.42, even game 16.50; **total** league level 19.89, **anchored 18.99** (gap −1.24..−0.56), ridge 19.03, LightGBM 18.98 (a hair better than the champion here; not acted on: the test never picks). Ranges covered 78.5% / 79.3%; each team's points MAE 9.47 (baseline 9.80). The margin's implied win chance 0.5872 log loss vs the win model's 0.5866 (Elo margin 0.6017); favorites differ in 3.5% of games, 0.4% outside the Even ones.
+
 ## Later ideas
-- Predicted final score / spread (regression model)
 - Live in-game win probability using play-by-play from cdn.nba.com

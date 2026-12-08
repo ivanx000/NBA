@@ -162,13 +162,16 @@ class ModelSet(StrEnum):
     champion = "champion"
     player = "player"
     player_champion = "player-champion"
+    score = "score"
 
 
 @app.command()
 def train(
     only: Annotated[ModelSet, typer.Option(help="Which models to train.")] = ModelSet.baselines,
     mlflow_log: Annotated[bool, typer.Option("--mlflow/--no-mlflow")] = True,
-    trials: Annotated[int, typer.Option(help="Optuna trials for LightGBM (game only).")] = 100,
+    trials: Annotated[
+        int, typer.Option(help="Optuna trials for LightGBM (game: 100 by default; score: 50).")
+    ] = 0,
 ) -> None:
     """Train on 2015-16..2023-24, evaluate on 2024-25, log runs to MLflow.
 
@@ -177,8 +180,20 @@ def train(
 
     `--only player` picks the player projection models on 2024-25 (ml/config/player_model.json);
     `--only player-champion` fits them on everything and registers tipoff-player@champion.
+
+    `--only score` picks the projected-score models (margin and total) on rolling validation
+    (ml/config/score_model.json, ml/reports/score_selection_validation.md).
     """
     from tipoff.evaluate.metrics import to_markdown
+
+    if only is ModelSet.score:
+        from tipoff.models.train_score import select as select_score
+
+        out = select_score(n_trials=trials or 50, log_to_mlflow=mlflow_log)
+        for target in ("margin", "total"):
+            c = out["config"][target]
+            typer.echo(f"{target}: {c['kind']}, sigma {c['sigma']}, RMSE {c['rolling_rmse']}")
+        return
 
     if only is ModelSet.player:
         from tipoff.models.train_player import select_player
@@ -213,7 +228,7 @@ def train(
     else:
         from tipoff.models.train_game import select
 
-        out = select(n_trials=trials, log_to_mlflow=mlflow_log)
+        out = select(n_trials=trials or 100, log_to_mlflow=mlflow_log)
         cfg = out["config"]
         typer.echo(f"champion kind: {cfg['kind']} ({cfg['calibration']} calibration)")
     typer.echo(to_markdown(out["table"]))
@@ -227,10 +242,27 @@ def evaluate(
     player: Annotated[
         bool, typer.Option("--player", help="Evaluate the player projections instead.")
     ] = False,
+    score: Annotated[
+        bool, typer.Option("--score", help="Evaluate the projected-score models instead.")
+    ] = False,
 ) -> None:
     """Final evaluation on the test season (once) and the monthly walk-forward backtest."""
     from tipoff.evaluate.metrics import to_markdown
     from tipoff.models.final import TestAlreadyRunError, final_test, walk_forward
+
+    if score:
+        from tipoff.models import train_score
+
+        if not test:
+            raise typer.BadParameter("the score models only have the one-time --test")
+        try:
+            res = train_score.final_test_score(force=force_retest)
+        except train_score.TestAlreadyRunError as e:
+            raise typer.BadParameter(str(e), param_hint="--test") from e
+        for target in ("margin", "total"):
+            m = res["metrics"][target]
+            typer.echo(f"{target}: " + ", ".join(f"{k} {v['rmse']:.3f}" for k, v in m.items()))
+        return
 
     if player:
         from tipoff.models import train_player

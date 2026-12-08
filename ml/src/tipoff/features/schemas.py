@@ -5,7 +5,7 @@ from __future__ import annotations
 import pandas as pd
 import pandera.pandas as pa
 
-from tipoff.features.columns import FEATURE_COLUMNS, TARGET
+from tipoff.features.columns import FEATURE_COLUMNS, SCORE_FEATURE_COLUMNS, SCORE_TARGETS, TARGET
 
 
 class GameFeatures(pa.DataFrameModel):
@@ -29,6 +29,14 @@ class GameFeatures(pa.DataFrameModel):
     @pa.dataframe_check
     def probabilities_in_range(cls, df: pd.DataFrame) -> bool:
         return bool(df["elo_prob_home"].between(0, 1).all())
+
+    @pa.dataframe_check
+    def score_features_complete(cls, df: pd.DataFrame) -> bool:
+        return bool(df[SCORE_FEATURE_COLUMNS].notna().all().all())
+
+    @pa.dataframe_check
+    def score_targets_only_for_played(cls, df: pd.DataFrame) -> bool:
+        return all(bool((df[c].notna() == df["played"]).all()) for c in SCORE_TARGETS)
 
 
 class PlayerFeatures(pa.DataFrameModel):

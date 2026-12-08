@@ -119,5 +119,5 @@ On every page except home: data source credit · GitHub link. The home page is a
 
 ## 7. Open questions
 - ~~Project name~~: no brand name; the site is titled "NBA Game Predictor" (decided Nov 2026). Domain still open.
-- Whether to include predicted final score/spread in v1 (it needs a separate regression model; suggested for v1.1).
+- ~~Whether to include predicted final score/spread~~: yes, as a projected score from separate margin and total models (Phase 18, decided 2026-12-08).
 - ~~Whether player stat projections ship at launch~~: they shipped in Phase 9, after beating the last-10 baseline on the held-out season.
