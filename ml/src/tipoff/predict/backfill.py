@@ -97,3 +97,54 @@ def _load_scores() -> pd.DataFrame:
 def save(preds: pd.DataFrame, name: str) -> None:
     PREDICTIONS_DIR.mkdir(parents=True, exist_ok=True)
     preds.to_parquet(PREDICTIONS_DIR / f"{name}.parquet", index=False)
+
+
+def backfill_scores(seasons: list[str], model_version: str, df: pd.DataFrame | None = None,
+                    cfg: dict | None = None,
+                    features_hash: str | None = None) -> pd.DataFrame:  # fmt: skip
+    """Weekly walk-forward projected scores, like ``backfill_predictions``: each week's played
+    games projected by the selected margin and total models trained on every earlier game."""
+    from tipoff.models.train_score import champion_pair, fit_rows, load_score_config
+
+    cfg = cfg or load_score_config()
+    if df is None:
+        df, meta = load_features()
+        features_hash = meta["features_hash"]
+    played = fit_rows(df)
+    generated_at = datetime.now(UTC)
+    out = []
+    for season in seasons:
+        target = played[played["season"] == season]
+        if target.empty:
+            continue
+        week_start = target["game_date"].min().normalize()
+        week_start -= pd.Timedelta(days=week_start.weekday())  # Monday
+        while week_start <= target["game_date"].max():
+            week_end = week_start + pd.Timedelta(days=7)
+            now = target[(target["game_date"] >= week_start) & (target["game_date"] < week_end)]
+            if not now.empty:
+                past = played[played["game_date"] < week_start]
+                pair = champion_pair(cfg).fit(past, past["home_margin"], past["total_pts"])
+                pred = pair.predict(now).reset_index(drop=True)
+                keys = pd.DataFrame({
+                    "game_id": now["game_id"].to_numpy(),
+                    "season": season,
+                    "game_date": now["game_date"].to_numpy(),
+                    "tipoff_utc": pd.NaT,
+                    "home_team_id": now["home_team_id"].to_numpy(),
+                    "away_team_id": now["away_team_id"].to_numpy(),
+                    "is_neutral": now["is_neutral"].to_numpy(),
+                    "features_hash": features_hash or "unknown",
+                    "model_version": model_version,
+                    "mlflow_run_id": None,
+                    "trained_at": generated_at,
+                    "train_window": "weekly walk-forward from 2015-16",
+                    "generated_at": generated_at,
+                    "data_cutoff": week_start - pd.Timedelta(days=1),
+                    "source": "backfill",
+                    "home_margin_actual": now["home_margin"].to_numpy(),
+                    "total_actual": now["total_pts"].to_numpy(),
+                })  # fmt: skip
+                out.append(pd.concat([keys, pred], axis=1))
+            week_start = week_end
+    return pd.concat(out, ignore_index=True) if out else pd.DataFrame()

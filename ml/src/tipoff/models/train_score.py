@@ -22,12 +22,13 @@ from datetime import UTC, datetime
 from typing import Any
 
 import mlflow
+import mlflow.pyfunc
 import numpy as np
 import optuna
 import pandas as pd
 from scipy.stats import norm
 
-from tipoff.config import CONFIG_DIR, REPORTS_DIR, TEST_SEASON, VALID_SEASON
+from tipoff.config import CONFIG_DIR, FIRST_SEASON, REPORTS_DIR, TEST_SEASON, VALID_SEASON
 from tipoff.evaluate.metrics import compute_metrics
 from tipoff.models.baselines import SEED
 from tipoff.models.data import load_features, make_split, seasons_through
@@ -37,11 +38,13 @@ from tipoff.models.score import (
     TARGETS,
     Z80,
     ScoreModel,
+    ScorePair,
     add_last_season_total,
     score_metrics,
 )
 from tipoff.models.train_baselines import setup_mlflow
 from tipoff.models.train_game import _prev, rolling_seasons
+from tipoff.seasons import season_start_year
 
 SCORE_MODEL_CONFIG_PATH = CONFIG_DIR / "score_model.json"
 EXPERIMENT = "tipoff-score"
@@ -515,3 +518,92 @@ def final_test_score(force: bool = False, log_to_mlflow: bool = True) -> dict[st
             mlflow.log_metrics({f"test_agree_{k}": v for k, v in agree.items()})
             mlflow.log_artifact(str(marker))
     return result
+
+
+# --- The champion: fit on every completed game, registered as tipoff-score@champion -------------
+
+REGISTERED_MODEL = "tipoff-score"
+
+
+class TipoffScoreModel(mlflow.pyfunc.PythonModel):
+    """MLflow wrapper: ``predict`` returns the projected score; ``score_pair`` is the ScorePair."""
+
+    def load_context(self, context) -> None:
+        import joblib
+
+        self.score_pair: ScorePair = joblib.load(context.artifacts["score_pair"])
+
+    def predict(self, context, model_input: pd.DataFrame, params=None) -> pd.DataFrame:
+        return self.score_pair.predict(model_input)
+
+
+def champion_pair(cfg: dict[str, Any] | None = None) -> ScorePair:
+    """An unfitted ScorePair with the selected settings."""
+    cfg = cfg or load_score_config()
+    return ScorePair(template_model(cfg, "margin"), template_model(cfg, "total"))
+
+
+def fit_rows(df: pd.DataFrame) -> pd.DataFrame:
+    """Completed games from the first training season on."""
+    in_window = df["season"].map(season_start_year) >= season_start_year(FIRST_SEASON)
+    return df[df["played"] & in_window]
+
+
+def train_score_champion() -> dict[str, Any]:
+    """Fit the selected margin and total models on every completed game to date and register them
+    as tipoff-score@champion."""
+    import tempfile
+    from pathlib import Path
+
+    import joblib
+
+    cfg = load_score_config()
+    df, feat_meta = load_features()
+    rows = fit_rows(df)
+    pair = champion_pair(cfg).fit(rows, rows["home_margin"], rows["total_pts"])
+    through = str(rows["game_date"].max().date())
+
+    setup_mlflow(EXPERIMENT)
+    client = mlflow.MlflowClient()
+    with mlflow.start_run(run_name=f"score champion through {through}") as run:
+        mlflow.set_tags({"kind": "champion", "phase": "18", "margin_kind": cfg["margin"]["kind"],
+                         "total_kind": cfg["total"]["kind"]})  # fmt: skip
+        mlflow.log_params({"trained_through": through, "n_train": len(rows),
+                           "features_hash": feat_meta["features_hash"],
+                           "margin_sigma": cfg["margin"]["sigma"],
+                           "total_sigma": cfg["total"]["sigma"]})  # fmt: skip
+        fitted = pair.predict(rows)
+        mlflow.log_metrics({
+            "train_margin_rmse": score_metrics(rows["home_margin"], fitted["margin"])["rmse"],
+            "train_total_rmse": score_metrics(rows["total_pts"], fitted["total"])["rmse"],
+        })  # fmt: skip
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "score_pair.joblib"
+            joblib.dump(pair, path)
+            mlflow.pyfunc.log_model(name="model", python_model=TipoffScoreModel(),
+                                    artifacts={"score_pair": str(path)},
+                                    input_example=rows.head(3))  # fmt: skip
+        mlflow.log_artifact(str(SCORE_MODEL_CONFIG_PATH))
+    version = mlflow.register_model(f"runs:/{run.info.run_id}/model", REGISTERED_MODEL)
+    for key, value in {"features_hash": feat_meta["features_hash"], "trained_through": through,
+                       "margin_kind": cfg["margin"]["kind"],
+                       "total_kind": cfg["total"]["kind"]}.items():  # fmt: skip
+        client.set_model_version_tag(REGISTERED_MODEL, version.version, key, value)
+    client.set_registered_model_alias(REGISTERED_MODEL, "champion", version.version)
+    return {"version": version.version, "run_id": run.info.run_id, "through": through,
+            "n_train": len(rows)}  # fmt: skip
+
+
+def load_score_champion() -> tuple[ScorePair, dict[str, Any]]:
+    """The registered champion ScorePair and its provenance (model_version ``score-vN``)."""
+    setup_mlflow(EXPERIMENT)
+    client = mlflow.MlflowClient()
+    mv = client.get_model_version_by_alias(REGISTERED_MODEL, "champion")
+    pyfunc = mlflow.pyfunc.load_model(f"models:/{REGISTERED_MODEL}@champion")
+    run = client.get_run(mv.run_id)
+    return pyfunc.unwrap_python_model().score_pair, {
+        "model_version": f"score-v{mv.version}",
+        "run_id": mv.run_id,
+        "trained_at": datetime.fromtimestamp(run.info.start_time / 1000, tz=UTC),
+        "trained_through": mv.tags.get("trained_through"),
+    }

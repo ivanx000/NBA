@@ -12,7 +12,9 @@ published for those games:
   (``current_player_projections``).
 - **Rule:** the game model is promoted if its log loss is at most the published log loss plus
   ``GAME_TOLERANCE``; the player model if its mean absolute error on points, rebounds and assists
-  (averaged as ratios to the published errors) is at most ``1 + PLAYER_TOLERANCE``. A week of NBA
+  (averaged as ratios to the published errors) is at most ``1 + PLAYER_TOLERANCE``; the score
+  model (Phase 18) if its RMSE on the margin and the total (averaged as ratios to the published
+  projected scores' errors) is at most ``1 + SCORE_TOLERANCE``. A week of NBA
   games is noisy, so "no worse" allows a little slack; a real regression still stops it.
 
 Elo's own pregame probability (stored next to each prediction) is reported as the challenger the
@@ -44,6 +46,7 @@ from tipoff.seasons import season_start_year
 WEEKS = 4
 GAME_TOLERANCE = 0.005  # log loss
 PLAYER_TOLERANCE = 0.01  # 1% on the MAE ratio
+SCORE_TOLERANCE = 0.01  # 1% on the RMSE ratio
 MIN_GAMES = 30  # fewer graded games in the window than this: not enough to judge, keep the champion
 EPS = 1e-6
 
@@ -71,7 +74,7 @@ def accuracy(p: np.ndarray, y: np.ndarray) -> float:
 
 @dataclass
 class Decision:
-    kind: str  # "game" or "player"
+    kind: str  # "game", "player" or "score"
     promote: bool
     reason: str
     metrics: dict[str, Any] = field(default_factory=dict)
@@ -99,6 +102,20 @@ def decide_player(challenger: dict[str, float], published: dict[str, float], n: 
                     f"(allowed {PLAYER_TOLERANCE:.0%})", m)  # fmt: skip
 
 
+def decide_score(challenger: dict[str, float], published: dict[str, float], n: int) -> Decision:
+    ratio = float(np.mean([challenger[k] / max(published[k], EPS) for k in ("margin", "total")]))
+    m = {"n": n, "rmse_ratio": ratio, **{f"challenger_{k}_rmse": v for k, v in challenger.items()},
+         **{f"published_{k}_rmse": v for k, v in published.items()}}  # fmt: skip
+    if n < MIN_GAMES:
+        return Decision(
+            "score", False, f"only {n} graded games in the window (need {MIN_GAMES})", m
+        )
+    if ratio <= 1 + SCORE_TOLERANCE:
+        return Decision("score", True, "refit is no worse than what was published", m)
+    return Decision("score", False, f"refit errors are {ratio - 1:.1%} above published "
+                    f"(allowed {SCORE_TOLERANCE:.0%})", m)  # fmt: skip
+
+
 # --- What was published ----------------------------------------------------------------------
 
 
@@ -120,6 +137,18 @@ def published_lines(engine: Engine, game_ids: list[str]) -> pd.DataFrame:
                actual_minutes, actual_pts, actual_reb, actual_ast
           from current_player_projections
          where game_id = any(:ids) and actual_minutes > 0""")
+    with engine.connect() as conn:
+        return pd.DataFrame(conn.execute(sql, {"ids": game_ids}).mappings().all())
+
+
+def published_scores(engine: Engine, game_ids: list[str]) -> pd.DataFrame:
+    """Stored pregame projected scores (live beats backfill) with the final scores."""
+    sql = text("""
+        select s.game_id, s.margin, s.total, s.elo_margin, s.level_total, s.source,
+               g.home_score - g.away_score as margin_actual,
+               g.home_score + g.away_score as total_actual
+          from current_score_predictions s join games g using (game_id)
+         where g.status = 'final' and g.game_id = any(:ids)""")
     with engine.connect() as conn:
         return pd.DataFrame(conn.execute(sql, {"ids": game_ids}).mappings().all())
 
@@ -178,6 +207,56 @@ def evaluate_game(preds: pd.DataFrame, published: pd.DataFrame) -> Decision:
             "elo_log_loss": log_loss(elo, y), "elo_accuracy": accuracy(elo, y),
             "live_games": int((both["source"] == "live").sum()),
         })  # fmt: skip
+    return d
+
+
+# --- Score model -----------------------------------------------------------------------------
+
+
+def score_challenger(df: pd.DataFrame, cfg: dict[str, Any], weeks: list[pd.Timestamp]):
+    """Weekly walk-forward projected scores over ``weeks`` and the final refit on everything."""
+    from tipoff.models.train_score import champion_pair
+
+    played = _in_window(df[df["played"]])
+    out = []
+    for start in weeks:
+        end = start + pd.Timedelta(days=7)
+        past = played[played["game_date"] < start]
+        now = played[(played["game_date"] >= start) & (played["game_date"] < end)]
+        if now.empty:
+            continue
+        pair = champion_pair(cfg).fit(past, past["home_margin"], past["total_pts"])
+        pred = pair.predict(now)
+        out.append(pd.DataFrame({"game_id": now["game_id"].to_numpy(),
+                                 "margin": pred["margin"].to_numpy(),
+                                 "total": pred["total"].to_numpy()}))  # fmt: skip
+    final = champion_pair(cfg).fit(played, played["home_margin"], played["total_pts"])
+    preds = (
+        pd.concat(out, ignore_index=True)
+        if out
+        else pd.DataFrame(columns=["game_id", "margin", "total"])
+    )
+    return preds, final
+
+
+def _rmse(a, b) -> float:
+    return float(np.sqrt(np.mean((np.asarray(a, float) - np.asarray(b, float)) ** 2)))
+
+
+def evaluate_score(preds: pd.DataFrame, published: pd.DataFrame) -> Decision:
+    if preds.empty or published.empty:
+        return decide_score({"margin": np.inf, "total": np.inf}, {"margin": 1.0, "total": 1.0}, 0)
+    both = preds.merge(published, on="game_id", suffixes=("", "_pub"))
+    if both.empty:
+        return decide_score({"margin": np.inf, "total": np.inf}, {"margin": 1.0, "total": 1.0}, 0)
+    ch = {k: _rmse(both[k], both[f"{k}_actual"]) for k in ("margin", "total")}
+    pub = {k: _rmse(both[f"{k}_pub"], both[f"{k}_actual"]) for k in ("margin", "total")}
+    d = decide_score(ch, pub, len(both))
+    d.metrics.update({
+        "elo_margin_rmse": _rmse(both["elo_margin"], both["margin_actual"]),
+        "level_total_rmse": _rmse(both["level_total"], both["total_actual"]),
+        "live_games": int((both["source"] == "live").sum()),
+    })  # fmt: skip
     return d
 
 
@@ -251,8 +330,25 @@ def _player_table(pm: dict[str, Any]) -> list[str]:
     return out
 
 
+def _score_table(sm: dict[str, Any]) -> list[str]:
+    out = ["| | Margin RMSE | Total RMSE |", "|---|---|---|"]
+    live = sm.get("live_games", 0)
+    out.append(f"| Published ({sm['n']} games, {live} live) | "
+               f"{sm['published_margin_rmse']:.2f} | "
+               f"{sm['published_total_rmse']:.2f} |")  # fmt: skip
+    out.append(f"| Refit (challenger) | {sm['challenger_margin_rmse']:.2f} | "
+               f"{sm['challenger_total_rmse']:.2f} |")  # fmt: skip
+    out.append(f"| Elo margin / league level (baselines) | {sm['elo_margin_rmse']:.2f} | "
+               f"{sm['level_total_rmse']:.2f} |")  # fmt: skip
+    return out
+
+
 def report(
-    weeks: list[pd.Timestamp], game: Decision, player: Decision | None, versions: dict[str, str]
+    weeks: list[pd.Timestamp],
+    game: Decision,
+    player: Decision | None,
+    versions: dict[str, str],
+    score: Decision | None = None,
 ) -> str:
     """The job summary (markdown)."""
     first, last = weeks[0].date(), (weeks[-1] + pd.Timedelta(days=6)).date()
@@ -276,6 +372,11 @@ def report(
             n = player.metrics["n"]
             lines += ["", f"Mean absolute error on {n} projected lines whose player played:", ""]
             lines += _player_table(player.metrics)
+    if score is not None:
+        verdict = "promoted" if score.promote else "kept"
+        lines += ["", f"## Score model: {verdict}", "", _sentence(score.reason)]
+        if score.metrics.get("n"):
+            lines += ["", *_score_table(score.metrics)]
     named = ", ".join(f"{k} `{v}`" for k, v in versions.items())
     lines += ["", f"Model versions now: {named}."]
     return "\n".join(lines) + "\n"
@@ -298,11 +399,12 @@ class RetrainResult:
     versions: dict[str, str]
     pushed: list[str]
     summary: str
+    score: Decision | None = None
 
 
 def run_retrain(engine: Engine, pull: bool = True, dry_run: bool = False,
                 weeks: int = WEEKS) -> RetrainResult:  # fmt: skip
-    """Refit both models, compare with what was published, push the ones that are no worse."""
+    """Refit the models, compare with what was published, push the ones that are no worse."""
     from tipoff.config import STAGED_DIR
     from tipoff.features.build import build_features, build_tables
     from tipoff.features.elo import EloParams
@@ -314,9 +416,11 @@ def run_retrain(engine: Engine, pull: bool = True, dry_run: bool = False,
         StateError,
         pull_champion,
         pull_player_champion,
+        pull_score_champion,
         pull_staged,
         push_champion,
         push_player_champion,
+        push_score_champion,
     )
 
     # Pulled history goes to a temporary folder, so a local run never overwrites data/staged.
@@ -373,7 +477,28 @@ def run_retrain(engine: Engine, pull: bool = True, dry_run: bool = False,
                 push_player_champion(engine, prefit, info)
                 pushed.append(info["model_version"])
 
-    summary = report(window, game, player, versions)
+    # Score model (skipped if none has been pushed yet).
+    score: Decision | None = None
+    try:
+        _, score_info = pull_score_champion(engine)
+    except StateError:
+        score_info = None
+    if score_info is not None:
+        from tipoff.models.train_score import load_score_config
+
+        spreds, srefit = score_challenger(games, load_score_config(), window)
+        score = evaluate_score(spreds, published_scores(engine, spreds["game_id"].tolist()))
+        versions["score"] = score_info["model_version"]
+        if score.promote:
+            info = {**score_info, "model_version": _version(score_info["model_version"], latest),
+                    "run_id": None, "trained_at": now, "trained_through": str(latest.date()),
+                    "retrain": score.metrics}  # fmt: skip
+            versions["score"] = info["model_version"]
+            if not dry_run:
+                push_score_champion(engine, srefit, info)
+                pushed.append(info["model_version"])
+
+    summary = report(window, game, player, versions, score)
     if dry_run:
         summary += "\nDry run: nothing was pushed.\n"
-    return RetrainResult(window, game, player, versions, pushed, summary)
+    return RetrainResult(window, game, player, versions, pushed, summary, score)

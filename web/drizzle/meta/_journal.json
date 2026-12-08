@@ -43,6 +43,13 @@
       "when": 1795917043388,
       "tag": "0005_season_odds",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796753934106,
+      "tag": "0006_score_predictions",
+      "breakpoints": true
     }
   ]
 }

@@ -56,7 +56,7 @@ export const games = pgTable(
 
 export const modelVersions = pgTable("model_versions", {
   modelVersion: text("model_version").primaryKey(), // e.g. game-v1
-  kind: text("kind").notNull(), // game | player
+  kind: text("kind").notNull(), // game | player | score
   trainedAt: timestamp("trained_at", { withTimezone: true }).notNull(),
   trainWindow: text("train_window"),
   metrics: jsonb("metrics"),
@@ -134,6 +134,44 @@ export const playerProjections = pgTable(
   ],
 );
 
+/**
+ * Projected score (Phase 18): the margin and total models' prediction for a game, from the score
+ * champion (model versions `score-vN`). Home points = (total + margin) / 2, away = (total - margin) / 2.
+ */
+export const scorePredictions = pgTable(
+  "score_predictions",
+  {
+    gameId: text("game_id")
+      .notNull()
+      .references(() => games.gameId),
+    modelVersion: text("model_version")
+      .notNull()
+      .references(() => modelVersions.modelVersion),
+    generatedAt: timestamp("generated_at", { withTimezone: true }).notNull(),
+    /** Home minus away, in points. */
+    margin: real("margin").notNull(),
+    total: real("total").notNull(),
+    homePts: real("home_pts").notNull(),
+    awayPts: real("away_pts").notNull(),
+    // 80% ranges
+    marginLo: real("margin_lo"),
+    marginHi: real("margin_hi"),
+    totalLo: real("total_lo"),
+    totalHi: real("total_hi"),
+    /** The baselines shown beside the model on /performance: Elo's margin and the league's scoring level. */
+    eloMargin: real("elo_margin"),
+    levelTotal: real("level_total"),
+    featuresHash: text("features_hash"),
+    isPregame: boolean("is_pregame").notNull().default(true),
+    /** live = published before tip-off; backfill = walk-forward backtest (data cutoff before the game). */
+    source: text("source", { enum: PREDICTION_SOURCES }).notNull().default("live"),
+  },
+  (t) => [
+    primaryKey({ columns: [t.gameId, t.modelVersion] }),
+    check("score_predictions_source_check", sql`${t.source} in ('live', 'backfill')`),
+  ],
+);
+
 /** Latest pregame prediction per game; live predictions win over backfilled ones. */
 export const currentGamePredictions = pgView("current_game_predictions", {
   gameId: text("game_id"),
@@ -147,6 +185,28 @@ export const currentGamePredictions = pgView("current_game_predictions", {
   eloHomeWinProb: real("elo_home_win_prob"),
 }).as(
   sql`select distinct on (game_id) * from game_predictions where is_pregame order by game_id, (source = 'live') desc, generated_at desc`,
+);
+
+/** Latest pregame projected score per game; live wins over backfill. */
+export const currentScorePredictions = pgView("current_score_predictions", {
+  gameId: text("game_id"),
+  modelVersion: text("model_version"),
+  generatedAt: timestamp("generated_at", { withTimezone: true }),
+  margin: real("margin"),
+  total: real("total"),
+  homePts: real("home_pts"),
+  awayPts: real("away_pts"),
+  marginLo: real("margin_lo"),
+  marginHi: real("margin_hi"),
+  totalLo: real("total_lo"),
+  totalHi: real("total_hi"),
+  eloMargin: real("elo_margin"),
+  levelTotal: real("level_total"),
+  featuresHash: text("features_hash"),
+  isPregame: boolean("is_pregame"),
+  source: text("source"),
+}).as(
+  sql`select distinct on (game_id) * from score_predictions where is_pregame order by game_id, (source = 'live') desc, generated_at desc`,
 );
 
 /**
@@ -313,3 +373,4 @@ export type Game = typeof games.$inferSelect;
 export type GamePrediction = typeof gamePredictions.$inferSelect;
 export type PlayerProjection = typeof currentPlayerProjections.$inferSelect;
 export type SeasonOdds = typeof seasonOdds.$inferSelect;
+export type ScorePrediction = typeof currentScorePredictions.$inferSelect;

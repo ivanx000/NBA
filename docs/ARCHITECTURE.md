@@ -44,7 +44,7 @@
 
 GitHub cron runs in UTC, so Actions times drift by an hour with DST (shown for EST), and GitHub treats scheduled runs as best effort: from 2026-11-16 to 11-21 every scheduled workflow in this repo started 5–11 hours late and most hourly slots never ran, so the day's first publish landed around 4:45–6:20 PM ET. Manual (`workflow_dispatch`) runs start at once. So Vercel Schedules (`web/vercel.json`, in `America/New_York`, so no DST drift; Hobby starts each run within 15 minutes of its time) call `POST /api/cron/<job>` (`web/app/api/cron/[job]/route.ts`), which checks `Authorization: Bearer $CRON_SECRET` and asks the GitHub API to dispatch the workflow on `main` with a fine-grained token (`GITHUB_DISPATCH_TOKEN`: this repo only, Actions read and write). Both secrets live only in Vercel's environment. The workflows keep their own cron as a backstop; every job is idempotent, so a second run does nothing. The site only starts the workflows: it never runs a model or writes to the database. The daily job no longer needs the Mac: cdn.nba.com box scores carry every counting stat the features use (verified field by field against stats.nba.com), and pace and ratings come from the box-score possession formula for every season, so history and new games match. stats.nba.com is still used locally for historical ingest and rebuilds.
 
-**Pipeline state** (`pipeline_state` table, written by `tipoff state push`): `staged` = the three staged parquet tables plus the staged injury report snapshots (`injury_reports.parquet`, `injury_snapshots.parquet`) (tar.gz, ~5 MB), `champion` = the champion `GameModel` (joblib) with its provenance, `player_champion` = the champion `PlayerModel` (joblib) with its provenance. The cloud job reads them and pushes `staged` back after adding games; without a `player_champion` it still publishes game predictions and skips the projections. Pulls verify a SHA-256 and only unpack the expected files (the injury tables are optional, so archives from before them still unpack). After registering a new champion locally, run `tipoff state push --what champion --target prod` (or `--what player-champion` for the player model).
+**Pipeline state** (`pipeline_state` table, written by `tipoff state push`): `staged` = the three staged parquet tables plus the staged injury report snapshots (`injury_reports.parquet`, `injury_snapshots.parquet`) (tar.gz, ~5 MB), `champion` = the champion `GameModel` (joblib) with its provenance, `player_champion` = the champion `PlayerModel` (joblib) with its provenance. `score_champion` = the projected-score champion `ScorePair` (joblib, Phase 18) with its provenance. The cloud job reads them and pushes `staged` back after adding games; without a `player_champion` (or `score_champion`) it still publishes game predictions and skips the projections (or projected scores); a failure in either never stops the win predictions. Pulls verify a SHA-256 and only unpack the expected files (the injury tables are optional, so archives from before them still unpack). After registering a new champion locally, run `tipoff state push --what champion --target prod` (`--what player-champion` for the player model, `--what score-champion` for the score model).
 
 ## 3. Repo layout
 
@@ -192,6 +192,28 @@ create table player_projections (
   injury_status  text,                        -- e.g. 'Questionable' on the official report when projected
   primary key (game_id, player_id, model_version)
 );
+
+-- Projected score (Phase 18): home = (total + margin) / 2, away = (total - margin) / 2
+create table score_predictions (
+  game_id        text references games,
+  model_version  text references model_versions,   -- score-vN (backfill: score-vN-wf)
+  generated_at   timestamptz not null,
+  margin real not null, total real not null,      -- home minus away; both teams' points
+  home_pts real not null, away_pts real not null,
+  margin_lo real, margin_hi real,                 -- 80% ranges
+  total_lo real, total_hi real,
+  elo_margin real,                                -- baselines shown on /performance:
+  level_total real,                               --   Elo's margin, the league's scoring level
+  features_hash  text,
+  is_pregame     boolean not null default true,
+  source         text not null default 'live',    -- live | backfill (walk-forward backtest)
+  primary key (game_id, model_version)
+);
+
+-- Latest pregame projected score per game (live beats backfill)
+create view current_score_predictions as
+select distinct on (game_id) * from score_predictions where is_pregame
+order by game_id, (source = 'live') desc, generated_at desc;
 
 -- One whole projection set per game: newest live set, else newest backfill
 create view current_player_projections as

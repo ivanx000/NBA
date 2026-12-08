@@ -3,11 +3,14 @@
 Scheduled games for the date come from the cached cdn schedule and go through the same feature
 code as training (``build_features(..., upcoming=...)``). Output: one row per game with the
 home win probability, Elo's own probability (the challenger), the top factors and provenance.
+The same rows get the projected score from the score champion (data/predictions/scores); a missing
+score champion is reported and skipped, never fatal (the win predictions come first).
 """
 
 from __future__ import annotations
 
 import json
+import logging
 from datetime import UTC, date, datetime
 
 import pandas as pd
@@ -19,6 +22,8 @@ from tipoff.features.elo import EloParams
 from tipoff.features.schemas import GameFeatures
 from tipoff.models.final import REGISTERED_MODEL, load_champion
 from tipoff.predict.explain import top_factors
+
+log = logging.getLogger(__name__)
 
 UPCOMING_COLS = ["game_id", "season", "season_type", "game_date", "home_team_id",
                  "away_team_id", "is_neutral"]  # fmt: skip
@@ -115,4 +120,51 @@ def predict_date(
     PREDICTIONS_DIR.mkdir(parents=True, exist_ok=True)
     (PREDICTIONS_DIR / "live").mkdir(exist_ok=True)
     out.to_parquet(PREDICTIONS_DIR / "live" / f"{day.isoformat()}.parquet", index=False)
+    try:
+        predict_scores(rows, out, day, model_source, engine)
+    except Exception:  # the win predictions are already saved; scores never block them
+        log.exception("projected scores failed on %s; win predictions are unaffected", day)
+        (PREDICTIONS_DIR / "scores" / f"{day.isoformat()}.parquet").unlink(missing_ok=True)
+    return out
+
+
+def load_score_model(model_source: str = "mlflow", engine=None):
+    """The score champion ScorePair and its provenance, from MLflow or pipeline_state."""
+    if model_source == "db":
+        from tipoff.state import pull_score_champion
+
+        model, info = pull_score_champion(engine)
+        info["trained_at"] = pd.Timestamp(info["trained_at"]).to_pydatetime()
+        return model, info
+    from tipoff.models.train_score import load_score_champion
+
+    return load_score_champion()
+
+
+def predict_scores(rows: pd.DataFrame, games: pd.DataFrame, day: date,
+                   model_source: str = "mlflow", engine=None) -> pd.DataFrame:  # fmt: skip
+    """Projected scores for the day's rows (indexed by game_id), saved to
+    data/predictions/scores/{day}.parquet. Empty if there is no score champion."""
+    from mlflow.exceptions import MlflowException
+
+    from tipoff.state import StateError
+
+    path = PREDICTIONS_DIR / "scores" / f"{day.isoformat()}.parquet"
+    try:
+        pair, info = load_score_model(model_source, engine)
+    except (StateError, MlflowException, FileNotFoundError) as e:
+        log.warning("no score champion available (%s); skipping projected scores", e)
+        path.unlink(missing_ok=True)  # never publish a stale file
+        return pd.DataFrame()
+    pred = pair.predict(rows).reset_index(drop=True)
+    keys = games[["game_id", "season", "game_date", "tipoff_utc", "home_team_id", "away_team_id",
+                  "is_neutral", "features_hash", "generated_at", "source"]]  # fmt: skip
+    out = pd.concat([keys.reset_index(drop=True), pred], axis=1).assign(
+        model_version=info["model_version"],
+        mlflow_run_id=info["run_id"],
+        trained_at=info["trained_at"],
+        train_window=f"2015-16..{info['trained_through']}",
+    )
+    path.parent.mkdir(parents=True, exist_ok=True)
+    out.to_parquet(path, index=False)
     return out

@@ -163,6 +163,7 @@ class ModelSet(StrEnum):
     player = "player"
     player_champion = "player-champion"
     score = "score"
+    score_champion = "score-champion"
 
 
 @app.command()
@@ -182,10 +183,18 @@ def train(
     `--only player-champion` fits them on everything and registers tipoff-player@champion.
 
     `--only score` picks the projected-score models (margin and total) on rolling validation
-    (ml/config/score_model.json, ml/reports/score_selection_validation.md).
+    (ml/config/score_model.json, ml/reports/score_selection_validation.md);
+    `--only score-champion` fits them on everything and registers tipoff-score@champion.
     """
     from tipoff.evaluate.metrics import to_markdown
 
+    if only is ModelSet.score_champion:
+        from tipoff.models.train_score import train_score_champion
+
+        info = train_score_champion()
+        typer.echo(f"registered tipoff-score v{info['version']} @champion: "
+                   f"{info['n_train']:,} games through {info['through']}")  # fmt: skip
+        return
     if only is ModelSet.score:
         from tipoff.models.train_score import select as select_score
 
@@ -384,9 +393,25 @@ def predict(
         return staged
     for r in preds.itertuples(index=False):
         typer.echo(f"{r.game_id}  P(home) {r.home_win_prob:.3f}  (Elo {r.elo_home_win_prob:.3f})")
+    _echo_scores(day)
     if players:
         _project_players(day, model_source, engine, inj)
     return staged
+
+
+def _echo_scores(day: date) -> None:
+    import pandas as pd
+
+    from tipoff.config import PREDICTIONS_DIR
+
+    path = PREDICTIONS_DIR / "scores" / f"{day.isoformat()}.parquet"
+    if not path.exists():
+        typer.echo("scores: no score champion available; skipping projected scores", err=True)
+        return
+    scores = pd.read_parquet(path)
+    for r in scores.itertuples(index=False):
+        typer.echo(f"{r.game_id}  {r.home_pts:.0f}-{r.away_pts:.0f}  margin {r.margin:+.1f} "
+                   f"(Elo {r.elo_margin:+.1f})  total {r.total:.1f}")  # fmt: skip
 
 
 def _project_players(day: date, model_source: ModelSource, engine, injuries=None) -> None:
@@ -426,6 +451,18 @@ def publish(date_: DateOpt = "today", target: TargetOpt = DbTarget.dev) -> None:
     res = do_publish(engine, pd.read_parquet(path))
     typer.echo(f"publish: {res.written} predictions written to {target.value}; "
                f"skipped (already started): {res.skipped_started or 'none'}")  # fmt: skip
+    score_path = PREDICTIONS_DIR / "scores" / f"{day.isoformat()}.parquet"
+    if score_path.exists():
+        from tipoff.publish.scores import publish_scores
+
+        try:
+            sres = publish_scores(engine, pd.read_parquet(score_path))
+        except SQLAlchemyError as e:
+            typer.echo(f"publish: projected scores failed ({type(e).__name__}); "
+                       "game predictions are unaffected", err=True)  # fmt: skip
+        else:
+            typer.echo(f"publish: {sres.written} projected scores; skipped (already started): "
+                       f"{sres.skipped_started or 'none'}")  # fmt: skip
     player_path = PREDICTIONS_DIR / "players" / f"{day.isoformat()}.parquet"
     if player_path.exists():
         from tipoff.publish.players import publish_projections
@@ -444,6 +481,7 @@ class BackfillWhat(StrEnum):
     games = "games"
     players = "players"
     odds = "odds"
+    scores = "scores"
 
 
 @app.command()
@@ -468,6 +506,18 @@ def backfill(
         for day in days:
             publish_odds(engine, simulate_day(engine, day, inputs))
         typer.echo(f"backfill: season odds for {len(days)} days ({days[0]}..{days[-1]}) "
+                   f"written to {target.value}")  # fmt: skip
+        return
+    if what is BackfillWhat.scores:
+        from tipoff.models.train_score import load_score_champion
+        from tipoff.predict.backfill import backfill_scores, save
+        from tipoff.publish.scores import publish_scores
+
+        version = load_score_champion()[1]["model_version"] + "-wf"
+        scores = backfill_scores((seasons or "2025-26,2026-27").split(","), version)
+        save(scores, "backfill_scores")
+        sres = publish_scores(engine, scores)
+        typer.echo(f"backfill: {sres.written} projected scores ({version}) "
                    f"written to {target.value}")  # fmt: skip
         return
     if what is BackfillWhat.players:
@@ -778,6 +828,8 @@ def retrain(
             "game": {"promote": result.game.promote, "reason": result.game.reason},
             "player": None if result.player is None
             else {"promote": result.player.promote, "reason": result.player.reason},
+            "score": None if result.score is None
+            else {"promote": result.score.promote, "reason": result.score.reason},
             "pushed": result.pushed,
             "dry_run": dry_run,
         }  # fmt: skip
@@ -793,6 +845,7 @@ class StateWhat(StrEnum):
     injuries = "injuries"
     champion = "champion"
     player_champion = "player-champion"
+    score_champion = "score-champion"
     all = "all"
 
 
@@ -829,6 +882,14 @@ def state_push(
         model, pinfo = load_player_champion()
         digest = push_player_champion(engine, model, pinfo)
         typer.echo(f"state: player champion {pinfo['model_version']} pushed ({digest[:12]}) "
+                   f"to {target.value}")  # fmt: skip
+    if what in (StateWhat.score_champion, StateWhat.all):
+        from tipoff.models.train_score import load_score_champion
+        from tipoff.state import push_score_champion
+
+        model, sinfo = load_score_champion()
+        digest = push_score_champion(engine, model, sinfo)
+        typer.echo(f"state: score champion {sinfo['model_version']} pushed ({digest[:12]}) "
                    f"to {target.value}")  # fmt: skip
 
 

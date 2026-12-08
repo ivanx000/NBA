@@ -383,11 +383,11 @@ Bar to beat (2024-25 validation, home margin SD 14.7): even game MAE 12.75 / RMS
 - [x] Total model: pace and offensive/defensive inputs plus the league's recent scoring level; ridge vs LightGBM
 - [x] Selection on rolling validation (2019-20..2024-25), pooled MAE and RMSE next to the baselines, logged to MLflow; settings in `ml/config/score_model.json`; how often the margin's favorite differs from the win model's
 - [x] The score models' one-time test on 2025-26 (after selection; never tuned on it): `tipoff evaluate --test --score`
-- [ ] Champion `tipoff-score@champion` (fit on everything), `tipoff state push`
-- [ ] Schema: `score_predictions` (game, model version, source, margin, total, range) and a `current_score_predictions` view; Drizzle migration; Python reflects it
-- [ ] Pipeline: `predict` and `publish` write scores (pregame-only guard), the cloud daily job runs it, weekly retrain covers it; backfill this season walk-forward
+- [x] Champion `tipoff-score@champion` (fit on everything: `tipoff train --only score-champion`; v1 through 2026-11-19, the local staged history); `tipoff state push --what score-champion` (prod at deploy)
+- [x] Schema: `score_predictions` (game, model version, source, margin, total, range, the two baselines) and a `current_score_predictions` view; migration `0006` (dev migrated); Python reflects it
+- [x] Pipeline: `predict` and `publish` write scores (pregame-only guard), the cloud daily job runs it, weekly retrain covers it; `tipoff backfill --what scores` (dev: 1,456 games, `score-v1-wf`)
 - [ ] Site: projected score on the game page (and the actual beside it once final), the results screen, team pages' Coming up and results; `/performance` section grading margin and total vs Elo this season
-- [ ] Docs (ML_PLAN, ARCHITECTURE, PRD, DESIGN, the site's /docs), mobile and reduced motion checked, prod deploy
+- [ ] Docs (ML_PLAN, ARCHITECTURE, PRD, DESIGN, the site's /docs), mobile and reduced motion checked, prod deploy (in order: migrate prod, push the code, `state push --what score-champion --target prod`, `backfill --what scores --target prod`)
 
 Notes:
 - Features v5 (`FEATURES_VERSION = 5`): the table gains the targets (`home_margin`, `total_pts`, overtime points included) and `SCORE_FEATURE_COLUMNS`: the league's scoring level (mean total and pace over the last 300 regular-season games on earlier dates) and 22 home-plus-away sums of pace and the four factors. The win model's 72 inputs are unchanged, value for value; the leakage tests now cover the new inputs too.
@@ -395,6 +395,8 @@ Notes:
 - The 80% ranges (±1.28 σ, σ = 13.60 and 18.74) cover 81.2% of margins and 80.1% of totals out of time.
 - The margin agrees with the win model: its implied win chance Φ(margin / σ) scores 0.6192 log loss against the win model's 0.6186 (uncalibrated; Elo's margin 0.6297), correlation 0.993 with its log-odds. The favorites differ in 3.6% of games, nearly all of them margins under 1 point (12.9% of games, shown as "Even"); outside those, 0.3%.
 - One-time test on 2025-26 (2026-12-08, `ml/reports/test_score_2025-26.md`; marker `test_score_2025-26.json`), all refit on 2015-16..2024-25, 1,230 games, RMSE: **margin** Elo 14.60, **anchored 14.26** (paired-bootstrap gap −0.48..−0.19), ridge 14.32, LightGBM 14.42, even game 16.50; **total** league level 19.89, **anchored 18.99** (gap −1.24..−0.56), ridge 19.03, LightGBM 18.98 (a hair better than the champion here; not acted on: the test never picks). Ranges covered 78.5% / 79.3%; each team's points MAE 9.47 (baseline 9.80). The margin's implied win chance 0.5872 log loss vs the win model's 0.5866 (Elo margin 0.6017); favorites differ in 3.5% of games, 0.4% outside the Even ones.
+- Pipeline: the score champion is a `ScorePair` (margin + total + the Elo-margin baseline), pushed to `pipeline_state` as `score_champion`. `predict` projects the same feature rows as the win model into `data/predictions/scores/`; a missing score champion or any failure there is logged and skipped, never stopping the win predictions (as with player projections). `publish_scores` has the same guards as the win predictions (Python skips started games; the upsert's `WHERE games.tipoff_utc > now()` refuses a started game even with a wrong clock; backfill never replaces live). The weekly retrain refits it too and promotes it if its RMSE on margin and total (as ratios to the published scores') is within 1%.
+- Local-only snag while checking: the local cdn schedule (cached Dec 2) has the Dec 8 NBA Cup quarterfinals with team id 0, which `schedule_features` can't place; the cloud schedule is current and the daily runs that day were green. Not changed.
 
 ## Later ideas
 - Live in-game win probability using play-by-play from cdn.nba.com

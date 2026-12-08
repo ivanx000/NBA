@@ -87,3 +87,28 @@ def test_player_evaluation_and_report():
 def test_versions_keep_their_lineage():
     assert _version("game-v2", pd.Timestamp("2026-11-22")) == "game-v2-r20261122"
     assert _version("game-v2-r20261115", pd.Timestamp("2026-11-22")) == "game-v2-r20261122"
+
+
+def test_score_rule_and_evaluation():
+    from tipoff.models.retrain import decide_game, decide_score, evaluate_score, report
+
+    assert decide_score(
+        {"margin": 14.0, "total": 19.0}, {"margin": 14.0, "total": 19.0}, 40
+    ).promote
+    worse = decide_score({"margin": 15.0, "total": 20.0}, {"margin": 14.0, "total": 19.0}, 40)
+    assert not worse.promote and "above published" in worse.reason
+    assert not decide_score({"margin": 1.0, "total": 1.0}, {"margin": 2.0, "total": 2.0}, 5).promote
+
+    ids = [f"g{i}" for i in range(40)]
+    actual = pd.Series(range(40), dtype=float)
+    preds = pd.DataFrame({"game_id": ids, "margin": actual + 1, "total": 220 + actual})
+    published = pd.DataFrame({"game_id": ids, "margin": actual + 2, "total": 221 + actual,
+                              "elo_margin": actual, "level_total": 225.0, "source": "live",
+                              "margin_actual": actual, "total_actual": 220 + actual})  # fmt: skip
+    d = evaluate_score(preds, published)
+    assert d.promote and d.metrics["challenger_margin_rmse"] == 1.0
+    assert d.metrics["published_total_rmse"] == 1.0 and d.metrics["live_games"] == 40
+    weeks = [pd.Timestamp("2026-11-02"), pd.Timestamp("2026-11-09")]
+    game = decide_game(0.6, 0.6, 0)  # too few games: no game table
+    text = report(weeks, game, None, {"game": "game-v4", "score": "score-v1"}, score=d)
+    assert "## Score model: promoted" in text and "Margin RMSE" in text

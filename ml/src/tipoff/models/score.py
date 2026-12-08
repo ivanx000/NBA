@@ -172,10 +172,13 @@ class ScorePair:
 
     margin: ScoreModel
     total: ScoreModel
+    # The Elo-margin baseline, fit on the same rows, published beside the model for /performance.
+    elo: ScoreModel | None = None
 
     def fit(self, X: pd.DataFrame, y_margin, y_total) -> ScorePair:
         self.margin.fit(X, y_margin)
         self.total.fit(X, y_total)
+        self.elo = ScoreModel("margin", "elo").fit(X, y_margin)
         return self
 
     def predict(self, X: pd.DataFrame) -> pd.DataFrame:
@@ -197,6 +200,9 @@ class ScorePair:
         )
         if sm:
             out["margin_win_prob"] = norm.cdf(m / sm)
+        if self.elo is not None:
+            out["elo_margin"] = self.elo.predict(X)
+        out["level_total"] = X["league_total_pts"].to_numpy(dtype=float)
         return out
 
 
