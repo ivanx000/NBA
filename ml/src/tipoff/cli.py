@@ -262,6 +262,26 @@ def evaluate(
     from tipoff.evaluate.metrics import to_markdown
     from tipoff.models.final import TestAlreadyRunError, final_test, walk_forward
 
+    if postseason and score:
+        from tipoff.models import postseason_score as pscore
+
+        if test:
+            try:
+                res = pscore.final_test(force=force_retest)
+            except TestAlreadyRunError as e:
+                raise typer.BadParameter(str(e), param_hint="--test") from e
+            for name in ("unadjusted", "adjusted"):
+                typer.echo(f"{name}: " + ", ".join(f"{k} {v:.3f}" for k, v in res[name].items()))
+            typer.echo(f"bootstrap 95%: {res['bootstrap_95']}")
+            return
+        res = pscore.validate()
+        for name in ("all", "plain", "offset", "widened", "chosen"):
+            typer.echo(f"{name}: " + ", ".join(f"{k} {v:.3f}" for k, v in res[name].items()))
+        c = res["choice"]
+        typer.echo(f"offset adopted: {c['offset_adopted']} ({c['total_offset']:+.2f}), "
+                   f"postseason ranges: {c['postseason_ranges']}")  # fmt: skip
+        return
+
     if postseason:
         from tipoff.models import postseason as post
 
@@ -502,6 +522,8 @@ def publish(date_: DateOpt = "today", target: TargetOpt = DbTarget.dev) -> None:
 
 class BackfillWhat(StrEnum):
     games = "games"
+    postseason = "postseason"
+    postseason_scores = "postseason-scores"
     players = "players"
     odds = "odds"
     scores = "scores"
@@ -531,6 +553,21 @@ def backfill(
         typer.echo(f"backfill: season odds for {len(days)} days ({days[0]}..{days[-1]}) "
                    f"written to {target.value}")  # fmt: skip
         return
+    if what is BackfillWhat.postseason_scores:
+        from tipoff.models.train_score import load_score_champion
+        from tipoff.predict.backfill import backfill_postseason_scores
+        from tipoff.publish.scores import publish_scores
+
+        version = load_score_champion()[1]["model_version"] + "-wf"
+        chosen = (seasons or "2025-26,2026-27").split(",")
+        scores = backfill_postseason_scores(chosen, version)
+        if scores.empty:
+            typer.echo(f"backfill: no finished postseason games in {', '.join(chosen)}")
+            return
+        sres = publish_scores(engine, scores)
+        typer.echo(f"backfill: {sres.written} postseason projected scores ({version}) "
+                   f"written to {target.value}")  # fmt: skip
+        return
     if what is BackfillWhat.scores:
         from tipoff.models.train_score import load_score_champion
         from tipoff.predict.backfill import backfill_scores, save
@@ -557,12 +594,23 @@ def backfill(
         typer.echo(f"backfill: {res.written} player projections for {res.games} games "
                    f"({version}) written to {target.value}")  # fmt: skip
         return
-    from tipoff.predict.backfill import backfill_predictions, save
+    from tipoff.predict.backfill import backfill_postseason, backfill_predictions, save
     from tipoff.predict.run import champion_info
     from tipoff.publish.publish import publish as do_publish
 
     version = champion_info()["model_version"] + "-wf"
-    preds = backfill_predictions((seasons or "2025-26,2026-27").split(","), version)
+    chosen = (seasons or "2025-26,2026-27").split(",")
+    if what is BackfillWhat.postseason:
+        preds = backfill_postseason(chosen, version)
+        if preds.empty:
+            typer.echo(f"backfill: no finished postseason games in {', '.join(chosen)}")
+            return
+        save(preds, "backfill_postseason")
+        res = do_publish(engine, preds)
+        typer.echo(f"backfill: {res.written} postseason predictions ({version}) "
+                   f"written to {target.value}")  # fmt: skip
+        return
+    preds = backfill_predictions(chosen, version)
     save(preds, "backfill")
     res = do_publish(engine, preds)
     typer.echo(f"backfill: {res.written} predictions ({version}) written to {target.value}")

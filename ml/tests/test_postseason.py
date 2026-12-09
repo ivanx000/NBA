@@ -130,3 +130,97 @@ def test_series_game_number():
     assert _series_game_number(7) == 7
     assert _series_game_number("") is None
     assert _series_game_number(None) is None
+
+
+def test_backfilled_postseason_picks_use_only_earlier_information():
+    from tipoff.models.final import load_config
+    from tipoff.predict.backfill import backfill_postseason
+
+    cfg = load_config()
+    league = with_postseason(make_league(seed=11, seasons={
+        "2014-15": "2014-10-28", "2015-16": "2015-10-27", "2016-17": "2016-10-25"}))  # fmt: skip
+    full = _build(league)
+    season = "2016-17"
+    scores = league["games"].rename(columns={"home_pts": "home_score", "away_pts": "away_score"})
+    scores = scores[["game_id", "home_score", "away_score"]]
+
+    def run(lg):
+        df = _build(lg).reset_index()
+        return backfill_postseason([season], "game-v0-wf", df=df, cfg=cfg, features_hash="x",
+                                   staged_scores=scores).set_index("game_id")  # fmt: skip
+
+    preds = run(league)
+    post = full[(full["season"] == season) & (full["season_type"] != "regular")]
+    assert set(preds.index) == set(post.index)
+    assert (preds["data_cutoff"] < preds["game_date"]).all()
+    assert preds["home_win_prob"].between(0, 1).all() and (preds["status"] == "final").all()
+    # Changing the season's last playoff date can't move any earlier pick.
+    last = post["game_date"].max()
+    moved = run(_perturb(league, last))
+    earlier = preds.index[preds["game_date"] < last]
+    assert len(earlier)
+    pd.testing.assert_series_equal(moved.loc[earlier, "home_win_prob"],
+                                   preds.loc[earlier, "home_win_prob"])  # fmt: skip
+
+
+def test_postseason_score_adjustment():
+    from tipoff.models.postseason_score import PostseasonScoreAdjust
+    from tipoff.models.score import Z80
+
+    pred = pd.DataFrame({"margin": [4.0, -2.0], "total": [230.0, 220.0], "home_pts": [117.0, 109.0],
+                         "away_pts": [113.0, 111.0], "margin_lo": [-10.0, -16.0],
+                         "margin_hi": [18.0, 12.0], "total_lo": [206.0, 196.0],
+                         "total_hi": [254.0, 244.0]})  # fmt: skip
+    adj = PostseasonScoreAdjust(total_offset=-8.0, margin_sigma=15.0).apply(pred)
+    assert list(adj["total"]) == [222.0, 212.0]
+    assert list(adj["home_pts"]) == [113.0, 105.0] and list(adj["away_pts"]) == [109.0, 107.0]
+    assert np.allclose(adj["margin_hi"] - adj["margin"], Z80 * 15.0)
+    assert list(adj["total_lo"]) == [198.0, 188.0]  # champion's range, moved with the total
+    assert adj["margin_win_prob"].iloc[0] > 0.5 > adj["margin_win_prob"].iloc[1]
+
+
+def test_only_postseason_rows_get_the_score_adjustment(monkeypatch):
+    from tipoff.models import postseason_score
+    from tipoff.predict.run import postseason_scores
+
+    pred = pd.DataFrame({"margin": [3.0, 3.0], "total": [225.0, 225.0], "home_pts": [114.0, 114.0],
+                         "away_pts": [111.0, 111.0], "margin_lo": [-14.0, -14.0],
+                         "margin_hi": [20.0, 20.0], "total_lo": [201.0, 201.0],
+                         "total_hi": [249.0, 249.0]})  # fmt: skip
+    types = np.array(["regular", "playoffs"])
+    adjust = postseason_score.PostseasonScoreAdjust(total_offset=-9.0)
+    monkeypatch.setattr(postseason_score, "load_adjustment", lambda: adjust)
+    out = postseason_scores(pred, types)
+    assert list(out["total"]) == [225.0, 216.0]
+
+    def missing():
+        raise FileNotFoundError("no config")
+
+    monkeypatch.setattr(postseason_score, "load_adjustment", missing)
+    out = postseason_scores(pred, types)
+    assert out["total"].iloc[0] == 225.0 and out.iloc[1].isna().all()
+    assert postseason_scores(pred, np.array(["regular", "regular"])).equals(pred)
+
+
+def test_backfilled_postseason_scores_use_only_earlier_information():
+    from tipoff.predict.backfill import backfill_postseason_scores
+
+    league = with_postseason(make_league(seed=11, seasons={
+        "2014-15": "2014-10-28", "2015-16": "2015-10-27", "2016-17": "2016-10-25"}))  # fmt: skip
+
+    def run(lg):
+        df = _build(lg).reset_index()
+        return backfill_postseason_scores(["2016-17"], "score-v0-wf", df=df,
+                                          features_hash="x").set_index("game_id")  # fmt: skip
+
+    full = _build(league)
+    post = full[(full["season"] == "2016-17") & (full["season_type"] != "regular")]
+    preds = run(league)
+    assert set(preds.index) == set(post.index)
+    assert (preds["data_cutoff"] < preds["game_date"]).all()
+    assert np.allclose(preds["home_pts"] - preds["away_pts"], preds["margin"])
+    last = post["game_date"].max()
+    moved = run(_perturb(league, last))
+    earlier = preds.index[preds["game_date"] < last]
+    pd.testing.assert_frame_equal(moved.loc[earlier, ["margin", "total"]],
+                                  preds.loc[earlier, ["margin", "total"]])  # fmt: skip

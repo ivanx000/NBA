@@ -149,10 +149,8 @@ def predict_date(
     PREDICTIONS_DIR.mkdir(parents=True, exist_ok=True)
     (PREDICTIONS_DIR / "live").mkdir(exist_ok=True)
     out.to_parquet(PREDICTIONS_DIR / "live" / f"{day.isoformat()}.parquet", index=False)
-    # Projected scores stay regular-season only until their postseason adjustment (Phase 19).
-    regular = (out["season_type"] == "regular").to_numpy()
     try:
-        predict_scores(rows[regular], out[regular], day, model_source, engine)
+        predict_scores(rows, out, day, model_source, engine)
     except Exception:  # the win predictions are already saved; scores never block them
         log.exception("projected scores failed on %s; win predictions are unaffected", day)
         (PREDICTIONS_DIR / "scores" / f"{day.isoformat()}.parquet").unlink(missing_ok=True)
@@ -172,10 +170,31 @@ def load_score_model(model_source: str = "mlflow", engine=None):
     return load_score_champion()
 
 
+def postseason_scores(pred: pd.DataFrame, season_types: np.ndarray) -> pd.DataFrame:
+    """The champion's projections with the postseason adjustment on play-in and playoff rows
+    (rows it can't adjust, with no adjustment config, come back blank and aren't published)."""
+    from tipoff.models.postseason_score import load_adjustment
+
+    post = season_types != "regular"
+    if not post.any():
+        return pred
+    out = pred.copy()
+    try:
+        adjust = load_adjustment()
+    except FileNotFoundError as e:
+        log.warning("no postseason score adjustment (%s); skipping postseason scores", e)
+        out.loc[post, :] = np.nan
+        return out
+    out.loc[post] = adjust.apply(pred.loc[post])[out.columns].to_numpy()
+    return out
+
+
 def predict_scores(rows: pd.DataFrame, games: pd.DataFrame, day: date,
                    model_source: str = "mlflow", engine=None) -> pd.DataFrame:  # fmt: skip
     """Projected scores for the day's rows (indexed by game_id), saved to
-    data/predictions/scores/{day}.parquet. Empty if there is no score champion."""
+    data/predictions/scores/{day}.parquet. Empty if there is no score champion. Play-in and playoff
+    rows get the postseason adjustment (``models/postseason_score.py``); without its config they
+    are left out."""
     from mlflow.exceptions import MlflowException
 
     from tipoff.state import StateError
@@ -187,10 +206,12 @@ def predict_scores(rows: pd.DataFrame, games: pd.DataFrame, day: date,
         log.warning("no score champion available (%s); skipping projected scores", e)
         path.unlink(missing_ok=True)  # never publish a stale file
         return pd.DataFrame()
-    pred = pair.predict(rows).reset_index(drop=True)
-    keys = games[["game_id", "season", "game_date", "tipoff_utc", "home_team_id", "away_team_id",
-                  "is_neutral", "features_hash", "generated_at", "source"]]  # fmt: skip
-    out = pd.concat([keys.reset_index(drop=True), pred], axis=1).assign(
+    pred = postseason_scores(pair.predict(rows), games["season_type"].to_numpy())
+    keys = games[["game_id", "season", "season_type", "game_date", "tipoff_utc",
+                  "home_team_id", "away_team_id", "is_neutral", "features_hash",
+                  "generated_at", "source"]]  # fmt: skip
+    out = pd.concat([keys.reset_index(drop=True), pred.reset_index(drop=True)], axis=1)
+    out = out[out["margin"].notna()].assign(
         model_version=info["model_version"],
         mlflow_run_id=info["run_id"],
         trained_at=info["trained_at"],

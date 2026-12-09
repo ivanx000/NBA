@@ -1,0 +1,59 @@
+{
+  "total_offset": -8.283104407773989,
+  "margin_sigma": 14.632244313542826,
+  "total_sigma": null,
+  "offset_adopted": true,
+  "postseason_ranges": [
+    "margin"
+  ],
+  "selected_on": "walk-forward 2016-17..2024-25 postseasons",
+  "n_games": 779,
+  "checks": {
+    "seasons": "2018-19..2024-25",
+    "plain": {
+      "margin_rmse": 14.55513685799546,
+      "elo_margin_rmse": 14.586901404577462,
+      "total_rmse": 20.650898967673484,
+      "total_mae": 16.57608969218356,
+      "total_bias": 9.250547579796091,
+      "level_total_rmse": 22.114357501701303,
+      "points_mae": 10.08236373024959,
+      "margin_coverage": 0.7831715210355987,
+      "total_coverage": 0.7524271844660194
+    },
+    "offset": {
+      "margin_rmse": 14.55513685799546,
+      "elo_margin_rmse": 14.586901404577462,
+      "total_rmse": 18.65890744985316,
+      "total_mae": 14.842479128459999,
+      "total_bias": 2.850631547758333,
+      "level_total_rmse": 22.114357501701303,
+      "points_mae": 9.443552034326324,
+      "margin_coverage": 0.7831715210355987,
+      "total_coverage": 0.8090614886731392
+    },
+    "postseason_ranges": {
+      "margin_rmse": 14.55513685799546,
+      "elo_margin_rmse": 14.586901404577462,
+      "total_rmse": 18.65890744985316,
+      "total_mae": 14.842479128459999,
+      "total_bias": 2.850631547758333,
+      "level_total_rmse": 22.114357501701303,
+      "points_mae": 9.443552034326324,
+      "margin_coverage": 0.8042071197411004,
+      "total_coverage": 0.7766990291262136
+    },
+    "chosen": {
+      "margin_rmse": 14.55513685799546,
+      "elo_margin_rmse": 14.586901404577462,
+      "total_rmse": 18.65890744985316,
+      "total_mae": 14.842479128459999,
+      "total_bias": 2.850631547758333,
+      "level_total_rmse": 22.114357501701303,
+      "points_mae": 9.443552034326324,
+      "margin_coverage": 0.8042071197411004,
+      "total_coverage": 0.8090614886731392
+    }
+  },
+  "features_hash": "108a09e9485a1523"
+}

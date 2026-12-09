@@ -1,0 +1,47 @@
+{
+  "ran_at": "2026-12-09T02:35:34+00:00",
+  "test_season": "2025-26",
+  "n_games": 91,
+  "adjustment": {
+    "total_offset": -8.283104407773989,
+    "margin_sigma": 14.632244313542826,
+    "total_sigma": null
+  },
+  "unadjusted": {
+    "margin_rmse": 15.65021959948848,
+    "elo_margin_rmse": 15.850053871555348,
+    "total_rmse": 20.6703334115187,
+    "total_mae": 16.560486749760496,
+    "total_bias": 10.869178692527482,
+    "level_total_rmse": 24.109432792428972,
+    "points_mae": 10.369097076996207,
+    "margin_coverage": 0.7472527472527473,
+    "total_coverage": 0.7692307692307693
+  },
+  "adjusted": {
+    "margin_rmse": 15.65021959948848,
+    "elo_margin_rmse": 15.850053871555348,
+    "total_rmse": 17.771083762661082,
+    "total_mae": 13.740508651966557,
+    "total_bias": 2.586074284753506,
+    "level_total_rmse": 24.109432792428972,
+    "points_mae": 9.407312839543376,
+    "margin_coverage": 0.7582417582417582,
+    "total_coverage": 0.8351648351648352
+  },
+  "bootstrap_95": {
+    "margin_vs_elo": [
+      -0.4464330325377331,
+      0.05992465147894923
+    ],
+    "total_vs_level": [
+      -8.65163243835448,
+      -3.7860353337749175
+    ],
+    "total_vs_unadjusted": [
+      -4.232671894953889,
+      -1.3926981927274118
+    ]
+  },
+  "features_hash": "108a09e9485a1523"
+}
