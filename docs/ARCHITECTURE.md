@@ -38,7 +38,7 @@
 | 09:05 and 12:05 (Vercel Schedules), plus GitHub's hourly ~09:07–18:07 as a backstop | GitHub Actions, started by Vercel | `daily` → `tipoff daily --cloud --target prod --if-needed` | pull staged history + champions from `pipeline_state` → cdn.nba.com box scores for newly finished games → incremental stage → push history back → sync → the official injury report as of 09:00 ET (staged and pushed) → predict today and project its players → publish both → fill projected players' actual lines → box scores → season odds (`tipoff simulate`: 10,000 simulations of the rest of the season, today's games at the published probabilities) → freshness check. The player, box-score and odds steps run after the game predictions are out and never stop the job; neither does a missing injury report (predictions go out without it). Exits immediately once today is published |
 | 17:50 (Vercel Schedule), plus GitHub's ~17:52 and ~18:52 as a backstop | GitHub Actions, started by Vercel | `daily` → `tipoff daily --cloud --target prod --refresh` | the evening refresh: once the 17:45 ET injury report snapshot is due, stage it, re-predict today's games and players and re-publish the ones that haven't started (the pregame guard keeps started games untouched). Once a day: a later run, or a day with no evening report, does nothing |
 | 09:30, retried hourly to 18:30, and at login | Local launchd agent (`ml/scripts/daily.sh`), **fallback** | `tipoff daily --target prod --if-needed` | same job using stats.nba.com; only acts if the cloud run hasn't published. **Uninstalled 2026-11-20** after six clean cloud days; `ml/scripts/install_launchd.sh` reinstalls it if the cloud job ever needs a backup |
-| 10:40 (Vercel Schedule), plus GitHub's ~10:37 | GitHub Actions, started by Vercel | `freshness-check` | syncs, then fails (GitHub emails) if any of today's games lacks a live prediction |
+| 10:40 (Vercel Schedule), plus GitHub's ~10:37 | GitHub Actions, started by Vercel | `freshness-check` | syncs, then fails (GitHub emails) if any of today's games (play-in and playoffs included; not a playoff "if necessary" game whose series is already over) lacks a live prediction |
 | hourly ~18:17–02:17 | GitHub Actions | `results-sync` | same sync, plus live status/scores from today's scoreboard |
 | Mon ~07:17 | GitHub Actions | `retrain` → `tipoff retrain --target prod` | pull staged history + both champions from `pipeline_state` → refit each recipe on every completed game → weekly walk-forward over the last 4 complete weeks, compared with what was published for the same games → push a refit (`game-v4-r<date>`, `player-v2-r<date>`) only if it's no worse (log loss within 0.005; player MAE ratio within 1%) → report in the job summary; an issue when a champion is kept. Shares the daily job's concurrency group |
 
@@ -147,6 +147,8 @@ create table games (
   away_score    integer,
   is_neutral    boolean not null default false,
   game_label    text,                        -- e.g. "Emirates NBA Cup"
+  series_game_number integer,                -- postseason: the game's number in its series (Phase 19)
+  if_necessary  boolean not null default false, -- playoff games 5-7, played only if the series is still on
   updated_at    timestamptz default now()
 );
 create index on games (game_date);

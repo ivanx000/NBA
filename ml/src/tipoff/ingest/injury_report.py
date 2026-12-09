@@ -560,8 +560,9 @@ def load_staged(staged_dir: Path, which: str = "am") -> pd.DataFrame | None:
 
 
 def known_games(staged_dir: Path) -> pd.DataFrame:
-    """Regular-season games from the staged table plus this season's cdn schedule (today's
-    games aren't staged until they're played)."""
+    """Regular-season games from the staged table plus this season's cdn schedule, play-in and
+    playoffs included (today's games aren't staged until they're played). Past postseasons are
+    left out: their reports were never staged, and fetching them isn't the daily job's work."""
     from tipoff.config import CURRENT_SEASON, RAW_CDN_DIR
 
     cols = ["game_id", "game_date", "home_team_id", "away_team_id"]
@@ -570,7 +571,7 @@ def known_games(staged_dir: Path) -> pd.DataFrame:
     sched_path = RAW_CDN_DIR / "schedule" / f"{CURRENT_SEASON}.parquet"
     if sched_path.exists():
         sched = pd.read_parquet(sched_path)
-        sched = sched.loc[sched["game_id"].str.startswith("002"), cols]
+        sched = sched.loc[sched["game_id"].str.startswith(("002", "004", "005")), cols]
         games = pd.concat([games, sched[~sched["game_id"].isin(games["game_id"])]])
     games["game_date"] = pd.to_datetime(games["game_date"])
     return games.reset_index(drop=True)

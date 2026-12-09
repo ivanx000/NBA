@@ -244,3 +244,29 @@ def test_push_injuries_keeps_the_stored_game_history(engine, tmp_path):
     assert (out / "games.parquet").read_bytes() == (cloud / "games.parquet").read_bytes()
     for name in state.OPTIONAL_FILES:
         assert (out / name).read_bytes() == (local / name).read_bytes()
+
+
+def test_freshness_covers_the_postseason_but_not_series_already_over(engine):
+    from tipoff.db import upsert
+
+    day = NOW.date()
+    mia, chi = 1610612748, 1610612741
+    base = {"season": "2026-27", "game_date": day, "status": "scheduled", "is_neutral": False,
+            "tipoff_utc": NOW + timedelta(hours=3), "home_score": None, "away_score": None,
+            "series_game_number": None, "if_necessary": False}  # fmt: skip
+    done = {**base, "game_date": day - timedelta(days=3), "status": "final",
+            "season_type": "playoffs"}  # fmt: skip
+    upsert(engine, tables(engine)["games"], [
+        # BOS swept NYK: their game 5 won't be played. MIA-CHI is 2-2: game 5 is on.
+        *[{**done, "game_id": f"004260000{i}", "home_team_id": BOS, "away_team_id": NYK,
+           "home_score": 110, "away_score": 100} for i in range(4)],
+        *[{**done, "game_id": f"004260001{i}", "home_team_id": mia, "away_team_id": chi,
+           "home_score": 110, "away_score": 100 + 20 * (i % 2)} for i in range(4)],
+        {**base, "game_id": "0042600005", "season_type": "playoffs", "home_team_id": BOS,
+         "away_team_id": NYK, "series_game_number": 5, "if_necessary": True},
+        {**base, "game_id": "0042600015", "season_type": "playoffs", "home_team_id": mia,
+         "away_team_id": chi, "series_game_number": 5, "if_necessary": True},
+        {**base, "game_id": "0052600001", "season_type": "playin", "home_team_id": BOS,
+         "away_team_id": mia},
+    ], ["game_id"])  # fmt: skip
+    assert missing_predictions(engine, day) == ["0042600015", "0052600001"]

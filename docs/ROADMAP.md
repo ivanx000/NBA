@@ -401,5 +401,36 @@ Notes:
 - The first prod backfill stopped at Nov 19: `backfill` reads `data/features/game_features.parquet`, built from the local staged history. `tipoff state pull --target prod` (the cloud job's copy, through Dec 7) and `tipoff features` before re-running it filled in the rest. Pull and rebuild features first on any later backfill.
 - Local-only snag while checking: the local cdn schedule (cached Dec 2) has the Dec 8 NBA Cup quarterfinals with team id 0, which `schedule_features` can't place; the cloud schedule is current and the daily runs that day were green. Not changed.
 
+## Phase 19: Playoffs and play-in
+Predictions for the postseason (the user's choices, 2026-12-08): win picks, projected scores, player projections and season odds all keep running through the play-in and the playoffs. **Same win model** as the regular season, with adjustments only where past postseasons show a clear miss (no series-state features). `/performance` grades the postseason in its own **Playoffs** view, leaving the regular-season numbers as they are; `/odds` shows a **bracket** once the playoffs start. The NBA Cup final (`006`) stays out. Due before the 2027 play-in (mid-April).
+
+Validation is walk-forward on the 2016-17..2024-25 postseasons (fit on every regular-season game through that season, all played before its postseason). The 2025-26 postseason is a one-time test for each model, as the regular season was; nothing is picked or tuned on it.
+
+First look (2026-12-08, exploration only, uncalibrated; postseason rows built by relabeling them as regular, so their form includes earlier postseason games), 779 games (748 playoff, 31 play-in), home teams won 58.5%:
+- Win picks: home team 0.6787 log loss, Elo 0.6449, **the current recipe 0.6395** (accuracy 64.8%, Elo 64.6%); better than Elo in 7 of 9 postseasons.
+- Projected score: margin RMSE 14.64 (Elo 14.66); total RMSE 20.23 (league level 20.78) but **8.9 points too high** on average, and the 80% ranges covered 77% / 76%. Needs a postseason adjustment.
+
+- [x] Data: postseason rows in the feature table (`season_type` kept; regular-season training rows unchanged, so a `FEATURES_VERSION` bump only if their values move), series context from the cdn schedule (`seriesGameNumber`, `seriesText`, `ifNecessary`) on `games`
+- [x] Win picks: walk-forward evaluation vs Elo and the home team, calibration checked (`tipoff evaluate --postseason`)
+- [x] Win picks: the one-time 2025-26 postseason test (`tipoff evaluate --test --postseason`)
+- [x] Win picks: `predict`/`publish` for play-in (`005`) and playoff (`004`) games, dropping a playoff game once its series is over; freshness check covers them
+- [ ] Win picks: backfill the 2025-26 postseason (after its test)
+- [ ] Projected score: a postseason adjustment for the total (and the ranges), chosen walk-forward; the one-time test; publish and backfill
+- [ ] Player projections: evaluate on past playoffs against the last-10 baseline (starters' minutes rise); adjust, or leave them off for the postseason if they fall short
+- [ ] Season odds: the simulator follows the real play-in results and series scores (a series at 2-1 starts from 2-1); backtest from the start of each round
+- [ ] Site: postseason games on the home page, game pages, results screen and team pages with a series label ("West First Round · Game 3 · OKC leads 2–1"); `/performance` Playoffs view; `/odds` bracket (each series' score and each team's chance to advance, round by round, and the title)
+- [ ] Docs (ML_PLAN, ARCHITECTURE, PRD, DESIGN, the site's /docs), mobile and reduced motion checked, prod deploy
+
+Notes:
+- Already in place: postseason games are staged (`cdn_box` keeps `004`/`005`), synced to `games` with their `season_type`, and Elo updates on them. Feature rows, `predict`, `publish`, the player features and the simulator keep only regular-season games today.
+- The cached cdn schedule only has this season's regular-season games so far; postseason entries appear once each round is set.
+- Features v6 (2026-12-08): 919 playoff and 37 play-in rows join the 13,549 regular-season ones, which are unchanged value for value. `load_features()` drops the postseason rows unless `postseason=True`, so training, selection, the weekly retrain and the backfills stay regular-season.
+- Win picks, walk-forward over the 2016-17..2024-25 postseasons (the champion recipe with its calibrator, `ml/reports/postseason_validation.md`), 779 games: log loss home team 0.6788, Elo 0.6437, **anchored 0.6412**; accuracy 58.5% / 64.4% / 64.2%; better than Elo in 7 of 9 postseasons. Calibration holds (60–70% picks won 70%, 70–80% won 75%). The one candidate adjustment, a Platt refit on earlier postseasons, made it worse (0.6491 vs 0.6454 on 2018-19..2024-25) and isn't used. The first look's 0.6395 was uncalibrated; the real recipe's edge on Elo is smaller.
+- One-time test, 2025-26 postseason (2026-12-08, `ml/reports/test_postseason_2025-26.md`), 91 games, home teams won 56.0%: log loss home team 0.6859, Elo 0.6499, **anchored 0.6358**; accuracy 56.0% / 60.4% / 62.6%. Nothing changed after it.
+- Series context: `games.series_game_number` and `games.if_necessary` from the cdn schedule (migration `0007`, dev migrated). The site works out the series score from finished games rather than trusting `seriesText`. A playoff game is skipped by `predict` and the freshness check once either team has 4 wins over the other that postseason.
+- The injury report is fetched on this season's postseason days too (`known_games` adds `004`/`005` from the cdn schedule). Past postseasons were never staged, so the validation rows had no report (the model's `ir_filed` flag covers that).
+- The 2020 Orlando bubble (2019-20 seeding games, play-in and playoffs) isn't flagged neutral in the staged data; it never was, for the regular-season rows either. Left as is.
+- Deploy order matters: prod needs migration `0007` before this code, since `sync` writes the new columns.
+
 ## Later ideas
 - Live in-game win probability using play-by-play from cdn.nba.com

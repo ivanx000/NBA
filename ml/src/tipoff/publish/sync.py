@@ -17,7 +17,12 @@ from tipoff.teams import load_teams
 
 SEASON_TYPE_BY_PREFIX = {"002": "regular", "004": "playoffs", "005": "playin", "006": "cup_final"}
 GAME_FIELDS = ["season", "season_type", "game_date", "tipoff_utc", "home_team_id", "away_team_id",
-               "status", "home_score", "away_score", "is_neutral", "game_label"]  # fmt: skip
+               "status", "home_score", "away_score", "is_neutral", "game_label",
+               "series_game_number", "if_necessary"]  # fmt: skip
+
+
+def _opt_int(v) -> int | None:
+    return None if v is None or pd.isna(v) else int(v)
 
 
 def game_rows(schedule: pd.DataFrame, scoreboard: pd.DataFrame | None = None) -> list[dict]:
@@ -46,6 +51,8 @@ def game_rows(schedule: pd.DataFrame, scoreboard: pd.DataFrame | None = None) ->
             "away_score": None if pd.isna(r.away_score) else int(r.away_score),
             "is_neutral": bool(r.is_neutral),
             "game_label": r.game_label or None,
+            "series_game_number": _opt_int(getattr(r, "series_game_number", None)),
+            "if_necessary": bool(getattr(r, "if_necessary", False)),
         })  # fmt: skip
         if r.game_id in live:  # today's scoreboard is fresher than the schedule
             board = live[r.game_id]

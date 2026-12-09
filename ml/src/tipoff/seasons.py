@@ -25,6 +25,7 @@ class SeasonType(StrEnum):
 
 
 GAME_ID_PREFIX_TO_TYPE = {st.game_id_prefix: st for st in SeasonType}
+POSTSEASON_TYPES = (SeasonType.PLAYIN.value, SeasonType.PLAYOFFS.value)
 
 
 def season_start_year(season: str) -> int:

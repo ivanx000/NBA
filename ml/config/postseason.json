@@ -1,0 +1,17 @@
+{
+  "adjustment": "none",
+  "platt": null,
+  "selected_on": "walk-forward 2016-17..2024-25 postseasons",
+  "n_games": 779,
+  "log_loss": {
+    "home_team": 0.6788,
+    "elo": 0.6437,
+    "anchored": 0.6412
+  },
+  "platt_check": {
+    "plain": 0.645372209485465,
+    "platt": 0.6490786279325329,
+    "seasons": "2018-19..2024-25"
+  },
+  "features_hash": "108a09e9485a1523"
+}

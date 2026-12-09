@@ -49,7 +49,7 @@ def _game_stub(r) -> dict:
     return {
         "game_id": r.game_id,
         "season": r.season,
-        "season_type": "regular",
+        "season_type": getattr(r, "season_type", None) or "regular",
         "game_date": pd.Timestamp(r.game_date).date(),
         "tipoff_utc": None if pd.isna(r.tipoff_utc) else pd.Timestamp(r.tipoff_utc).to_pydatetime(),
         "home_team_id": int(r.home_team_id),

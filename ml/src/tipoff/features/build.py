@@ -42,7 +42,7 @@ from tipoff.features.schedule import schedule_features
 from tipoff.features.schemas import GameFeatures
 from tipoff.features.team_form import team_form
 from tipoff.features.timeline import prepare_games, team_timeline
-from tipoff.seasons import season_start_year
+from tipoff.seasons import POSTSEASON_TYPES, season_start_year
 
 
 def team_level_features(
@@ -117,13 +117,19 @@ def build_features(
     first_season: str = FIRST_SEASON,
     tables: Tables | None = None,
     injuries: pd.DataFrame | None = None,
+    postseason: bool = False,
 ) -> pd.DataFrame:
+    """One row per regular-season game (and with ``postseason``, per play-in and playoff game too:
+    Phase 19). Postseason rows use the same features: the team timeline and Elo already run through
+    every game, so a playoff game's form includes the earlier playoff games, and adding the rows
+    leaves every regular-season value unchanged."""
     t = tables or build_tables(staged_games, team_games, player_games, upcoming, elo_params,
                                injuries)  # fmt: skip
     games, team, elo = t.games, t.team, t.elo
 
     in_window = games["season"].map(season_start_year) >= season_start_year(first_season)
-    rows = games[(games["season_type"] == "regular") & in_window]
+    types = ("regular", *POSTSEASON_TYPES) if postseason else ("regular",)
+    rows = games[games["season_type"].isin(types) & in_window]
     rows = rows.set_index("game_id")
     home = team.reindex(pd.MultiIndex.from_arrays([rows.index, rows["home_team_id"]]))
     away = team.reindex(pd.MultiIndex.from_arrays([rows.index, rows["away_team_id"]]))
@@ -136,7 +142,9 @@ def build_features(
     out["elo_prob_home"] = e["elo_prob_home"]
     out["elo_hfa"] = e["elo_hfa"]
     out["is_neutral_f"] = rows["is_neutral"].astype(float)
-    out["season_progress"] = (home["games_played"] + away["games_played"]) / 2 / 82
+    # Postseason games count in games_played; progress stops at the end of the regular season.
+    progress = (home["games_played"] + away["games_played"]) / 2 / 82
+    out["season_progress"] = progress.clip(upper=1.0)
     out["home_venue_win_pct"] = home["venue_win_pct"]
     out["away_venue_win_pct"] = away["venue_win_pct"]
     for c in DIFF_SOURCES:
@@ -194,7 +202,8 @@ def league_level(games: pd.DataFrame, tl: pd.DataFrame,
 # v1: stats.nba.com advanced ratings. v2: box-score possession formula for pace and ratings.
 # v3: lineup strength (features/lineup.py). v4: the official injury report (features/injury.py).
 # v5: projected-score targets and features (league scoring level, home-plus-away sums).
-FEATURES_VERSION = 5
+# v6: play-in and playoff rows in the saved table (Phase 19); regular-season rows unchanged.
+FEATURES_VERSION = 6
 
 
 def features_hash(df: pd.DataFrame, elo_params: EloParams) -> str:
@@ -226,6 +235,7 @@ def build_and_save(
         upcoming=upcoming,
         elo_params=params,
         injuries=load_staged(staged_dir, snapshot),
+        postseason=True,
     )
     df = GameFeatures.validate(df, lazy=True)
     digest = features_hash(df, params)

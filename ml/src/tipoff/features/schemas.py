@@ -9,14 +9,19 @@ from tipoff.features.columns import FEATURE_COLUMNS, SCORE_FEATURE_COLUMNS, SCOR
 
 
 class GameFeatures(pa.DataFrameModel):
-    game_id: str = pa.Field(unique=True, str_matches=r"^002\d{7}$")
+    game_id: str = pa.Field(unique=True, str_matches=r"^00[245]\d{7}$")
     season: str
-    season_type: str = pa.Field(isin=["regular"])
+    season_type: str = pa.Field(isin=["regular", "playin", "playoffs"])
     game_date: pd.Timestamp
     played: bool
 
     class Config:
         strict = False
+
+    @pa.dataframe_check
+    def season_type_matches_id(cls, df: pd.DataFrame) -> bool:
+        prefix = df["season_type"].map({"regular": "002", "playin": "005", "playoffs": "004"})
+        return bool((df["game_id"].str[:3] == prefix).all())
 
     @pa.dataframe_check
     def features_complete(cls, df: pd.DataFrame) -> bool:

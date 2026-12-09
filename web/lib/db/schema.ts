@@ -45,7 +45,11 @@ export const games = pgTable(
     homeScore: integer("home_score"),
     awayScore: integer("away_score"),
     isNeutral: boolean("is_neutral").notNull().default(false),
-    gameLabel: text("game_label"), // e.g. "Emirates NBA Cup"
+    gameLabel: text("game_label"), // e.g. "Emirates NBA Cup", "East First Round"
+    // Postseason (Phase 19): the game's number in its series, and whether it's an "if necessary"
+    // game (games 5-7) that may not be played. The series score is worked out from finished games.
+    seriesGameNumber: integer("series_game_number"),
+    ifNecessary: boolean("if_necessary").notNull().default(false),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [

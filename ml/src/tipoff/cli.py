@@ -254,10 +254,33 @@ def evaluate(
     score: Annotated[
         bool, typer.Option("--score", help="Evaluate the projected-score models instead.")
     ] = False,
+    postseason: Annotated[
+        bool, typer.Option("--postseason", help="The win model on past postseasons (Phase 19).")
+    ] = False,
 ) -> None:
     """Final evaluation on the test season (once) and the monthly walk-forward backtest."""
     from tipoff.evaluate.metrics import to_markdown
     from tipoff.models.final import TestAlreadyRunError, final_test, walk_forward
+
+    if postseason:
+        from tipoff.models import postseason as post
+
+        if test:
+            try:
+                out = post.final_test(force=force_retest)
+            except TestAlreadyRunError as e:
+                raise typer.BadParameter(str(e), param_hint="--test") from e
+            typer.echo(f"postseason test:\n{to_markdown(out['table'])}")
+            return
+        res = post.validate()
+        typer.echo(f"postseason walk-forward:\n{to_markdown(res['table'])}")
+        typer.echo(f"by season:\n{res['by_season'].round(4).to_string()}")
+        typer.echo(f"calibration:\n{res['calibration'].round(3).to_string()}")
+        check = res["choice"]["platt_check"]
+        adj = res["choice"]["adjustment"]
+        typer.echo(f"postseason Platt on {check['seasons']}: {check['platt']:.4f} vs "
+                   f"{check['plain']:.4f} -> adjustment: {adj}")  # fmt: skip
+        return
 
     if score:
         from tipoff.models import train_score

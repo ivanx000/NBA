@@ -1,0 +1,30 @@
+{
+  "ran_at": "2026-12-09T02:27:51+00:00",
+  "test_season": "2025-26",
+  "n_games": 91,
+  "adjustment": "none",
+  "features_hash": "108a09e9485a1523",
+  "metrics": {
+    "Home team": {
+      "log_loss": 0.6859,
+      "brier": 0.2464,
+      "accuracy": 0.5604,
+      "auc": 0.5,
+      "ece": 0.004
+    },
+    "Elo": {
+      "log_loss": 0.6499,
+      "brier": 0.2286,
+      "accuracy": 0.6044,
+      "auc": 0.6436,
+      "ece": 0.1356
+    },
+    "Anchored": {
+      "log_loss": 0.6358,
+      "brier": 0.2218,
+      "accuracy": 0.6264,
+      "auc": 0.6691,
+      "ece": 0.0908
+    }
+  }
+}

@@ -70,9 +70,17 @@ def parse_schedule(doc: dict[str, Any]) -> pd.DataFrame:
                     "game_label": g.get("gameLabel") or "",
                     "game_subtype": g.get("gameSubtype") or "",
                     "arena_city": g.get("arenaCity") or "",
+                    "series_game_number": _series_game_number(g.get("seriesGameNumber")),
+                    "if_necessary": str(g.get("ifNecessary", "")).lower() == "true",
                 }
             )
     return pd.DataFrame(rows)
+
+
+def _series_game_number(v: Any) -> int | None:
+    """Series game number: "Game 3" (or 3) -> 3; None outside the postseason."""
+    digits = "".join(ch for ch in str(v or "") if ch.isdigit())
+    return int(digits) if digits else None
 
 
 def parse_scoreboard(doc: dict[str, Any]) -> pd.DataFrame:

@@ -21,12 +21,18 @@ class Split:
     meta: pd.DataFrame
 
 
-def load_features(features_dir: Path = FEATURES_DIR) -> tuple[pd.DataFrame, dict]:
+def load_features(features_dir: Path = FEATURES_DIR,
+                  postseason: bool = False) -> tuple[pd.DataFrame, dict]:  # fmt: skip
+    """The saved game feature table. Regular-season rows only unless ``postseason``: every model is
+    trained and selected on the regular season (Phase 19 predicts the postseason with them)."""
     path = features_dir / "game_features.parquet"
     if not path.exists():
         raise FileNotFoundError(f"{path} not found. Run `tipoff features` first.")
     meta = json.loads((features_dir / "game_features.meta.json").read_text())
-    return pd.read_parquet(path), meta
+    df = pd.read_parquet(path)
+    if not postseason:
+        df = df[df["season_type"] == "regular"].reset_index(drop=True)
+    return df, meta
 
 
 def make_split(df: pd.DataFrame, name: str, seasons: tuple[str, ...]) -> Split:

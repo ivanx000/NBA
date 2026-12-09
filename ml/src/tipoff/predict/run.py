@@ -13,6 +13,7 @@ import json
 import logging
 from datetime import UTC, date, datetime
 
+import numpy as np
 import pandas as pd
 
 from tipoff.config import CURRENT_SEASON, PREDICTIONS_DIR, RAW_CDN_DIR, STAGED_DIR
@@ -25,6 +26,7 @@ from tipoff.predict.explain import top_factors
 
 log = logging.getLogger(__name__)
 
+PREFIX_TO_TYPE = {"002": "regular", "005": "playin", "004": "playoffs"}
 UPCOMING_COLS = ["game_id", "season", "season_type", "game_date", "home_team_id",
                  "away_team_id", "is_neutral"]  # fmt: skip
 
@@ -47,11 +49,34 @@ def champion_info() -> dict:
     }
 
 
-def scheduled_games(day: date) -> pd.DataFrame:
+def scheduled_games(day: date, postseason: bool = False) -> pd.DataFrame:
+    """The cdn schedule's games on ``day``: regular season, and with ``postseason`` the play-in
+    and playoffs too (Phase 19). The NBA Cup final (006) never counts."""
     sched = pd.read_parquet(RAW_CDN_DIR / "schedule" / f"{CURRENT_SEASON}.parquet")
-    sched = sched[(sched["game_date"] == day) & sched["game_id"].str.startswith("002")]
-    sched = sched.assign(season_type="regular", game_date=pd.to_datetime(sched["game_date"]))
-    return sched
+    types = {p: t for p, t in PREFIX_TO_TYPE.items() if postseason or t == "regular"}
+    sched = sched[(sched["game_date"] == day) & sched["game_id"].str[:3].isin(types)]
+    return sched.assign(season_type=sched["game_id"].str[:3].map(types),
+                        game_date=pd.to_datetime(sched["game_date"]))  # fmt: skip
+
+
+def drop_decided_series(sched: pd.DataFrame, history: pd.DataFrame) -> pd.DataFrame:
+    """Drop playoff games whose series is already over: an "if necessary" game (5-7) stays on the
+    schedule until it's cancelled, but once a team has 4 wins over the other in this postseason
+    it won't be played. ``history``: staged played games."""
+    po = history[history["game_id"].str.startswith("004")]
+    keep = []
+    for g in sched.itertuples(index=False):
+        if not g.game_id.startswith("004"):
+            keep.append(True)
+            continue
+        teams = {g.home_team_id, g.away_team_id}
+        pair = po[(po["season"] == g.season) & po["home_team_id"].isin(teams)
+                  & po["away_team_id"].isin(teams)]  # fmt: skip
+        winners = np.where(pair["home_win"].astype(bool), pair["home_team_id"],
+                           pair["away_team_id"])  # fmt: skip
+        wins = pd.Series(winners).value_counts()
+        keep.append(not (len(wins) and wins.max() >= 4))
+    return sched[np.array(keep, dtype=bool)] if len(sched) else sched
 
 
 def load_model(model_source: str = "mlflow", engine=None):
@@ -72,20 +97,23 @@ def predict_date(
     injuries: pd.DataFrame | None = None,
     snapshot: str = "am",
 ) -> pd.DataFrame:
-    """Predictions for the regular-season games scheduled on ``day`` that haven't been played.
+    """Predictions for the games scheduled on ``day`` that haven't been played: regular season,
+    play-in and playoffs (a playoff game is dropped once its series is over).
     ``injuries``: the staged injury report snapshots including ``day``'s
     (``ingest.injury_report.day_snapshot``); None means no report."""
-    sched = scheduled_games(day)
+    staged_games = pd.read_parquet(STAGED_DIR / "games.parquet")
+    sched = drop_decided_series(scheduled_games(day, postseason=True), staged_games)
     if sched.empty:
         return pd.DataFrame()
     params = EloParams.load()
     feats = build_features(
-        pd.read_parquet(STAGED_DIR / "games.parquet"),
+        staged_games,
         pd.read_parquet(STAGED_DIR / "team_games.parquet"),
         pd.read_parquet(STAGED_DIR / "player_games.parquet"),
         upcoming=sched[UPCOMING_COLS],
         elo_params=params,
         injuries=injuries,
+        postseason=True,
     )
     feats = GameFeatures.validate(feats, lazy=True)
     digest = features_hash(feats, params)
@@ -100,6 +128,7 @@ def predict_date(
     out = pd.DataFrame({
         "game_id": rows.index,
         "season": meta["season"].to_numpy(),
+        "season_type": rows["season_type"].to_numpy(),
         "game_date": day,
         "tipoff_utc": meta["tipoff_utc"].to_numpy(),
         "home_team_id": rows["home_team_id"].to_numpy(),
@@ -120,8 +149,10 @@ def predict_date(
     PREDICTIONS_DIR.mkdir(parents=True, exist_ok=True)
     (PREDICTIONS_DIR / "live").mkdir(exist_ok=True)
     out.to_parquet(PREDICTIONS_DIR / "live" / f"{day.isoformat()}.parquet", index=False)
+    # Projected scores stay regular-season only until their postseason adjustment (Phase 19).
+    regular = (out["season_type"] == "regular").to_numpy()
     try:
-        predict_scores(rows, out, day, model_source, engine)
+        predict_scores(rows[regular], out[regular], day, model_source, engine)
     except Exception:  # the win predictions are already saved; scores never block them
         log.exception("projected scores failed on %s; win predictions are unaffected", day)
         (PREDICTIONS_DIR / "scores" / f"{day.isoformat()}.parquet").unlink(missing_ok=True)
