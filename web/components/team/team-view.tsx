@@ -9,6 +9,7 @@ import { useReducedMotion } from "@/hooks/use-reduced-motion";
 import { ordinal, showStat, TEAM_STATS } from "@/lib/advanced-stats";
 import { shortDate, tipoffET } from "@/lib/dates";
 import { fmtProb, likeliestSeed, projectedRecord } from "@/lib/odds";
+import { sideScoreText } from "@/lib/score";
 import {
   fmtRatingChange,
   modelRecord,
@@ -158,6 +159,9 @@ function ModelOnTeam({ data, name }: { data: TeamPageData; name: string }) {
               <th scope="col">Date</th>
               <th scope="col">Opponent</th>
               <th scope="col">Result</th>
+              <th scope="col" className="team-wide">
+                Projected
+              </th>
               <th scope="col">Model</th>
               <th scope="col" className="team-wide">
                 Elo
@@ -188,6 +192,7 @@ function ModelOnTeam({ data, name }: { data: TeamPageData; name: string }) {
                     </span>{" "}
                     {g.pointsFor}–{g.pointsAgainst}
                   </td>
+                  <td className="tabular team-muted team-wide">{g.score ? sideScoreText(g.score, g.atHome) : "—"}</td>
                   <td className="tabular">
                     {g.winProb === null ? (
                       <span className="team-muted">—</span>
@@ -211,7 +216,7 @@ function ModelOnTeam({ data, name }: { data: TeamPageData; name: string }) {
             })}
             {played.length === 0 && (
               <tr>
-                <td colSpan={6} className="team-muted">
+                <td colSpan={7} className="team-muted">
                   {name} haven&apos;t played yet this season.
                 </td>
               </tr>
@@ -240,6 +245,9 @@ function ComingUp({ data }: { data: TeamPageData }) {
               {g.atHome ? "vs" : "@"} {requireTeam(g.opponentId).name}
             </span>
             <span className="tabular team-muted">{tipoffET(g.tipoffUtc) ?? "Time TBD"}</span>
+            <span className="tabular team-muted team-wide team-next__score">
+              {g.score ? `Proj. ${sideScoreText(g.score, g.atHome)}` : ""}
+            </span>
             <span className="tabular team-next__prob">
               {g.winProb === null ? <span className="team-muted">Pick on game day</span> : `${pct(g.winProb)} to win`}
             </span>

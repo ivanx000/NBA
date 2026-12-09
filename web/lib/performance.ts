@@ -4,6 +4,8 @@
  * (finished games that had a pregame prediction), so they're easy to test.
  */
 
+import { type ProjectedScore, type ScoreGrades, scoreGrades } from "@/lib/score";
+
 export interface GradedGame {
   gameId: string;
   gameDate: string;
@@ -17,6 +19,8 @@ export interface GradedGame {
   eloHomeWinProb: number | null;
   /** live = published before tip-off; backfill = walk-forward backtest. */
   source: "live" | "backfill";
+  /** The projected score (Phase 18), when one was published. */
+  score?: ProjectedScore | null;
 }
 
 /**
@@ -228,6 +232,8 @@ export interface SeasonSummary {
   backfill: number;
   from: string;
   to: string;
+  /** The projected score's grades over the season's games that had one (null: none). */
+  score: ScoreGrades | null;
 }
 
 export const RECENT_ROWS = 150;
@@ -246,5 +252,6 @@ export function seasonSummary(season: string, games: readonly GradedGame[]): Sea
     backfill: games.filter((g) => g.source === "backfill").length,
     from: games[0]?.gameDate ?? "",
     to: games.at(-1)?.gameDate ?? "",
+    score: scoreGrades(games.flatMap((g) => (g.score ? [{ homeScore: g.homeScore, awayScore: g.awayScore, score: g.score }] : []))),
   };
 }

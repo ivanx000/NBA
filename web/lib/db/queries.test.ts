@@ -167,3 +167,36 @@ describe("fetchGradedSeasons", () => {
     }
   });
 });
+
+describe("projected scores", () => {
+  it("attach to games (live beats backfill) and to graded games", async () => {
+    if (!available) return;
+    await pool.query(
+      `insert into model_versions values ('score-v1','score',now(),null,null,null),
+                                         ('score-v1-wf','score',now(),null,null,null)`,
+    );
+    const add = (version: string, source: string, margin: number, at: string) =>
+      pool.query(
+        `insert into score_predictions (game_id, model_version, generated_at, margin, total, home_pts, away_pts,
+           margin_lo, margin_hi, total_lo, total_hi, elo_margin, level_total, source)
+         values ('0022600003',$1,$2,$3,220,$4,$5,$6,$7,196,244,2.5,227,$8)`,
+        [version, at, margin, (220 + margin) / 2, (220 - margin) / 2, margin - 17, margin + 17, source],
+      );
+    await add("score-v1-wf", "backfill", -3, "2026-11-13T00:00:00Z");
+    await add("score-v1", "live", 4, "2026-11-14T14:00:00Z");
+    const db = drizzle(pool, { schema });
+    const [game, other] = (await fetchSlate(db, "2026-11-14")).games;
+    expect(game.score).toMatchObject({ margin: 4, total: 220, homePts: 112, awayPts: 108, marginRange: [-13, 21],
+                                       eloMargin: 2.5, levelTotal: 227, source: "live" }); // prettier-ignore
+    expect(other.score).toBeNull();
+    expect((await fetchGameDetail(db, "0022600003"))?.game.score?.margin).toBe(4);
+    await pool.query("update games set status = 'final', home_score = 100, away_score = 90 where game_id = '0022600003'");
+    try {
+      const [season] = await fetchGradedSeasons(db);
+      expect(season.games[0].score).toMatchObject({ margin: 4, source: "live" });
+    } finally {
+      await pool.query("update games set status = 'scheduled', home_score = null, away_score = null where game_id = '0022600003'");
+    }
+  });
+});
+

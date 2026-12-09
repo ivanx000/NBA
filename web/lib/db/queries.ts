@@ -7,13 +7,14 @@ import type { StoredFactor } from "@/lib/factor-copy";
 import type { SeasonOddsReport, TeamOdds } from "@/lib/odds";
 import type { GradedGame } from "@/lib/performance";
 import { type GamePlayers, NO_PLAYERS, type PlayerLine } from "@/lib/players";
+import { type ProjectedScore, toProjectedScore } from "@/lib/score";
 import type { GameAdvanced, GameExtras, GameStatus, Slate, SlateGame, SlateTeam } from "@/lib/slate";
 import { leagueAverage, type RatingPoint, type TeamGame, type TeamPageData } from "@/lib/team-page";
 import { headToHead, type PastGame, type RecentGame, recentGames, seriesGames, teamStats } from "@/lib/team-stats";
 import { getTeam, requireTeam } from "@/lib/teams";
 
 import type { Db } from "./client";
-import { currentGamePredictions, currentPlayerProjections, games } from "./schema";
+import { currentGamePredictions, currentPlayerProjections, currentScorePredictions, games } from "./schema";
 
 function rows<T>(result: unknown): T[] {
   return (Array.isArray(result) ? result : (result as { rows: T[] }).rows) as T[];
@@ -161,9 +162,38 @@ function selectGames(db: Db) {
       source: currentGamePredictions.source,
       modelVersion: currentGamePredictions.modelVersion,
       generatedAt: currentGamePredictions.generatedAt,
+      scoreHomePts: currentScorePredictions.homePts,
+      scoreAwayPts: currentScorePredictions.awayPts,
+      scoreMargin: currentScorePredictions.margin,
+      scoreTotal: currentScorePredictions.total,
+      scoreMarginLo: currentScorePredictions.marginLo,
+      scoreMarginHi: currentScorePredictions.marginHi,
+      scoreTotalLo: currentScorePredictions.totalLo,
+      scoreTotalHi: currentScorePredictions.totalHi,
+      scoreEloMargin: currentScorePredictions.eloMargin,
+      scoreLevelTotal: currentScorePredictions.levelTotal,
+      scoreSource: currentScorePredictions.source,
     })
     .from(games)
-    .leftJoin(currentGamePredictions, eq(games.gameId, currentGamePredictions.gameId));
+    .leftJoin(currentGamePredictions, eq(games.gameId, currentGamePredictions.gameId))
+    .leftJoin(currentScorePredictions, eq(games.gameId, currentScorePredictions.gameId));
+}
+
+/** A games row's projected score (null when none was published). */
+function scoreOf(row: GameRow): ProjectedScore | null {
+  return toProjectedScore({
+    margin: row.scoreMargin,
+    total: row.scoreTotal,
+    home_pts: row.scoreHomePts,
+    away_pts: row.scoreAwayPts,
+    margin_lo: row.scoreMarginLo,
+    margin_hi: row.scoreMarginHi,
+    total_lo: row.scoreTotalLo,
+    total_hi: row.scoreTotalHi,
+    elo_margin: row.scoreEloMargin,
+    level_total: row.scoreLevelTotal,
+    score_source: row.scoreSource,
+  });
 }
 
 function gamesBetween(db: Db, from: string, to: string) {
@@ -253,6 +283,7 @@ function toSlateGame(row: GameRow, past: PastGame[], day: string, players: GameP
             generatedAt: iso(row.generatedAt) ?? "",
           },
     players,
+    score: scoreOf(row),
   };
 }
 
@@ -353,9 +384,12 @@ export interface SeasonGrades {
 export async function fetchGradedSeasons(db: Db): Promise<SeasonGrades[]> {
   const result = await db.execute(sql`
     select g.season, g.game_id, g.game_date::text as game_date, h.abbr as home_abbr, a.abbr as away_abbr,
-           g.home_score, g.away_score, p.home_win_prob, p.elo_home_win_prob, p.source
+           g.home_score, g.away_score, p.home_win_prob, p.elo_home_win_prob, p.source,
+           s.margin, s.total, s.home_pts, s.away_pts, s.margin_lo, s.margin_hi, s.total_lo, s.total_hi,
+           s.elo_margin, s.level_total, s.source as score_source
       from games g
       join current_game_predictions p on p.game_id = g.game_id
+      left join current_score_predictions s on s.game_id = g.game_id
       join teams h on h.team_id = g.home_team_id
       join teams a on a.team_id = g.away_team_id
      where g.status = 'final' and g.season_type = 'regular'
@@ -365,7 +399,7 @@ export async function fetchGradedSeasons(db: Db): Promise<SeasonGrades[]> {
   for (const r of rows<{
     season: string; game_id: string; game_date: string; home_abbr: string; away_abbr: string;
     home_score: number; away_score: number; home_win_prob: number; elo_home_win_prob: number | null; source: string;
-  }>(result)) { // prettier-ignore
+  } & Record<string, unknown>>(result)) { // prettier-ignore
     const list = bySeason.get(r.season) ?? [];
     list.push({
       gameId: r.game_id,
@@ -377,6 +411,7 @@ export async function fetchGradedSeasons(db: Db): Promise<SeasonGrades[]> {
       homeWinProb: Number(r.home_win_prob),
       eloHomeWinProb: r.elo_home_win_prob === null ? null : Number(r.elo_home_win_prob),
       source: r.source === "live" ? "live" : "backfill",
+      score: toProjectedScore(r),
     });
     bySeason.set(r.season, list);
   }
@@ -517,6 +552,7 @@ export async function fetchTeamPage(db: Db, abbr: string, today: string): Promis
       winProb: side(g.homeWinProb),
       eloWinProb: side(g.eloHomeWinProb),
       source: g.source === "live" ? "live" : g.source === "backfill" ? "backfill" : null,
+      score: scoreOf(g),
     };
   });
   const league = leagueAdvanced(totals);

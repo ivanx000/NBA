@@ -1,0 +1,61 @@
+Every game also gets a projected final score, published with the win chance before tip-off and
+graded once the game ends. It comes from two regression models: one for the **margin** (home points
+minus away points) and one for the **total** (both teams' points, overtime included).
+
+```text
+home points = (total + margin) / 2
+away points = (total − margin) / 2
+```
+
+The margin is its own model, not a restatement of the win chance. The two usually agree on the
+favorite; on toss-ups they can differ, so any margin under one point is shown as **Even**. On the
+validation seasons the margin's favorite differed from the win model's in 3.6% of games, almost all
+of them under a point.
+
+## Anchored on a baseline
+
+Both models start from a simple, strong baseline and learn corrections to it:
+
+- **Margin:** Elo's rating gap, turned into points (about 0.044 points per Elo point, with the
+  home-court edge).
+- **Total:** the league's scoring level going into the day: the average total over the last 300
+  regular-season games.
+
+The model is a ridge regression, `y = a · baseline + b + w · features`, where only the corrections
+`w` are shrunk toward zero. With little evidence, it falls back to the baseline. The margin model
+sees the win model's inputs; the total model sees both teams' pace and four factors added together
+(season to date and last 10), rest, who's out, and how far into the season it is.
+
+A plain ridge on every input and a LightGBM model were tried too. Neither beat the anchored version
+on the six validation seasons, 2019-20 to 2024-25, each predicted by a model trained only on earlier
+seasons.
+
+## The ranges
+
+Each game shows an 80% range for the margin and the total: the projection plus or minus 1.28 times
+the model's typical miss on seasons it never saw. About 8 in 10 real margins and totals should land
+inside. On the validation seasons they did 81.2% and 80.1% of the time.
+
+## Against the baselines
+
+Tested once on the 2025-26 season, before going live (root mean squared error in points, lower is
+better):
+
+| | Baseline | The model |
+| --- | --- | --- |
+| Margin | Elo margin 14.60 | **14.26** |
+| Total | League scoring level 19.89 | **18.99** |
+
+Both gaps hold up in a paired bootstrap: the margin gain is 0.19 to 0.48 points and the total gain
+0.56 to 1.24 points, 95% of the time. The 80% ranges covered 78.5% of margins and 79.3% of totals.
+NBA games are noisy: even a good margin misses by about 11 points on an average night.
+
+The [performance page](/performance) grades this season's projected scores the same way: average
+miss on the margin against Elo's, on the total against the league scoring level, and how often the
+real numbers landed inside the ranges.
+
+## What it isn't
+
+These are model projections, not betting lines, and the site doesn't compare them to any. They
+don't know about late scratches after the 9 AM injury report, and like the win chance they're
+locked at tip-off.

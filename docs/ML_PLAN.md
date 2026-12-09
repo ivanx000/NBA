@@ -220,4 +220,4 @@ Two regression models: the **home margin** and the **total points** (overtime in
 - **Monitoring:** `/performance` *is* the monitor. Also log the daily rolling 50-game log loss and alert (GitHub issue via Action) if it degrades past the Elo baseline for 2 weeks.
 
 ## 8. What goes on the website's /docs
-One MDX page each: Data sources and limitations · Feature engineering · Preventing leakage (with the test) · Models and baselines (table) · Calibration (plot) · Explaining predictions (SHAP) · Player projections · Season odds · MLOps and the daily pipeline · Limitations and honest caveats.
+One MDX page each: Data sources and limitations · Feature engineering · Preventing leakage (with the test) · Models and baselines (table) · Calibration (plot) · Explaining predictions (SHAP) · Player projections · Projected score · Season odds · MLOps and the daily pipeline · Limitations and honest caveats.

@@ -1,6 +1,7 @@
 import type { PlayerAdvanced, TeamAdvanced } from "@/lib/advanced-stats";
 import type { StoredFactor } from "@/lib/factor-copy";
 import type { GamePlayers } from "@/lib/players";
+import type { ProjectedScore } from "@/lib/score";
 import type { TeamStats } from "@/lib/team-stats";
 import type { PastGame, RecentGame } from "./team-stats";
 
@@ -44,6 +45,8 @@ export interface SlateGame {
   prediction: SlatePrediction | null;
   /** Projected player lines (top 8 per team by minutes); empty when none are published. */
   players: GamePlayers;
+  /** The projected score (Phase 18); null or missing when none was published. */
+  score?: ProjectedScore | null;
 }
 
 /** The home page's games: today only, plus the next game day when today has none. */

@@ -1,0 +1,42 @@
+/* The projected score (Phase 18): the score big in the teams' colors, then mono facts. */
+.proj-score__line {
+  margin-top: 0.6rem;
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+  font-size: 1rem;
+  font-weight: 700;
+}
+.proj-score__line b {
+  font-size: 2.1rem;
+  line-height: 1;
+  font-weight: 850;
+  font-stretch: 125%;
+}
+.proj-score__dash {
+  color: var(--text-muted);
+  font-size: 1.4rem;
+}
+.proj-score__facts {
+  margin: 0.6rem 0 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1.6rem;
+  font-size: 0.9rem;
+}
+.proj-score__facts dt {
+  font-family: var(--font-jetbrains), ui-monospace, monospace;
+  font-size: 0.62rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+.proj-score__facts dd {
+  margin: 0.15rem 0 0;
+  font-weight: 700;
+}
+.proj-score__note {
+  margin-top: 0.6rem;
+  font-size: 0.82rem;
+  color: var(--text-muted);
+}

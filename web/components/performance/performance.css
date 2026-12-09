@@ -6,6 +6,7 @@
   gap: 1.25rem;
 }
 .perf-tiles,
+.perf-score,
 .perf-charts,
 .perf-callgrid,
 .perf-table {
@@ -76,6 +77,14 @@
   display: grid;
   gap: 2rem 2.5rem;
   grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+}
+.perf-tiles--tight {
+  margin-top: 1.25rem;
+}
+.perf-tile__unit {
+  font-size: 0.4em;
+  font-weight: 500;
+  color: var(--text-muted);
 }
 .perf-tile {
   display: flex;

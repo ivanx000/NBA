@@ -6,6 +6,7 @@
 import { TEAM_STATS, type TeamAdvanced, type TeamStatKey } from "@/lib/advanced-stats";
 import type { OddsPoint, TeamOdds } from "@/lib/odds";
 import { type Metrics, metrics } from "@/lib/performance";
+import type { ProjectedScore } from "@/lib/score";
 import type { GameStatus } from "@/lib/slate";
 import { type Conference, getTeam, type Team } from "@/lib/teams";
 
@@ -47,6 +48,8 @@ export interface TeamGame {
   /** Elo's pregame chance this team wins (null: not stored). */
   eloWinProb: number | null;
   source: "live" | "backfill" | null;
+  /** The projected score (Phase 18), from the game's home/away view; null when none was published. */
+  score?: ProjectedScore | null;
 }
 
 export interface TeamPageData {

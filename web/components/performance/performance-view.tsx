@@ -20,6 +20,7 @@ import {
 import { useReducedMotion } from "@/hooks/use-reduced-motion";
 import { shortDate } from "@/lib/dates";
 import { HOME_RATE, type Metrics, type PickRow, type SeasonSummary } from "@/lib/performance";
+import type { ScoreGrades } from "@/lib/score";
 
 import "./performance.css";
 
@@ -69,6 +70,84 @@ function Tile({
       </dl>
       <p className="perf-tile__note">{note}</p>
     </div>
+  );
+}
+
+const pts = (n: number) => `${n.toFixed(1)}`;
+
+/** One projected-score number in points, with its baseline beside it (lower is better). */
+function ScoreTile({
+  label,
+  value,
+  base,
+  baseLabel,
+  note,
+}: {
+  label: string;
+  value: number;
+  base: number | null;
+  baseLabel: string;
+  note: string;
+}) {
+  return (
+    <div className="perf-tile">
+      <p className="perf-tile__label">{label}</p>
+      <p className="perf-tile__value tabular">
+        <CountUp value={value} format={pts} />
+        <span className="perf-tile__unit"> pts</span>
+      </p>
+      {base !== null && (
+        <dl className="perf-tile__base tabular">
+          <div data-beaten={value < base || undefined}>
+            <dt>{baseLabel}</dt>
+            <dd>{pts(base)}</dd>
+          </div>
+        </dl>
+      )}
+      <p className="perf-tile__note">{note}</p>
+    </div>
+  );
+}
+
+/** Phase 18: how close the projected scores came. Mean absolute errors in points, plus 80% range coverage. */
+function ProjectedScores({ grades }: { grades: ScoreGrades | null }) {
+  return (
+    <section className="perf-score" aria-labelledby="projected-score">
+      <h2 id="projected-score" className="eyebrow">
+        Projected score
+      </h2>
+      {grades === null ? (
+        <p className="perf-muted perf-small">No graded games with a projected score yet.</p>
+      ) : (
+        <>
+          <p className="perf-muted perf-small">
+            {grades.n.toLocaleString()} finished games with a projected score. Errors are the average miss in points,
+            lower is better.
+          </p>
+          <div className="perf-tiles perf-tiles--tight">
+            <ScoreTile label="Margin error" value={grades.marginMae} base={grades.eloMarginMae} baseLabel="Elo"
+                       note="How far the projected margin was from the real one." /> {/* prettier-ignore */}
+            <ScoreTile label="Total error" value={grades.totalMae} base={grades.levelTotalMae} baseLabel="League level"
+                       note="Combined points, against the league's recent scoring level." /> {/* prettier-ignore */}
+            <ScoreTile label="Points per team" value={grades.pointsMae} base={null} baseLabel=""
+                       note="Each team's projected points against its real points." /> {/* prettier-ignore */}
+            <div className="perf-tile">
+              <p className="perf-tile__label">Inside the 80% range</p>
+              <p className="perf-tile__value tabular">
+                <CountUp value={grades.marginCovered} format={(n) => pct(n)} />
+              </p>
+              <dl className="perf-tile__base tabular">
+                <div>
+                  <dt>Total</dt>
+                  <dd>{pct(grades.totalCovered)}</dd>
+                </div>
+              </dl>
+              <p className="perf-tile__note">Real margins (and totals) inside their 80% ranges. Near 80% means honest ranges.</p>
+            </div>
+          </div>
+        </>
+      )}
+    </section>
   );
 }
 
@@ -333,6 +412,8 @@ export function PerformanceView({ seasons }: { seasons: SeasonSummary[] }) {
         <CallList title="Most confident hits" rows={s.best} />
         <CallList title="Most confident misses" rows={s.worst} />
       </div>
+
+      <ProjectedScores grades={s.score} />
 
       <PickTable key={s.season} rows={s.recent} />
 

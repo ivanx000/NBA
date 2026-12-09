@@ -13,6 +13,7 @@ import { FactorBars } from "./factor-bars";
 import { FinalBadge } from "./final-badge";
 import { AdvancedMatchup } from "./advanced-stats";
 import { PlayerTable } from "./player-lines";
+import { ProjectedScoreLine } from "./projected-score";
 import { TeamNumbers } from "./team-numbers";
 import "./game.css";
 
@@ -128,6 +129,21 @@ export function GameBreakdown({ detail }: { detail: GameDetail }) {
             <h3 className="breakdown__h3">Why</h3>
             <FactorBars game={game} limit={5} />
           </>
+        )}
+      </section>
+
+      <section className="breakdown__projected" aria-labelledby="projected">
+        <h2 id="projected" className="eyebrow">
+          Projected score
+        </h2>
+        {game.score ? (
+          <ProjectedScoreLine game={game} score={game.score} colors={{ home: colors.home.color, away: colors.away.color }} />
+        ) : (
+          <p className="breakdown__muted">
+            {game.status === "scheduled"
+              ? "The projected score is published with the prediction, around 9 AM ET on game day."
+              : "No score was projected before this game."}
+          </p>
         )}
       </section>
 

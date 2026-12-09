@@ -30,6 +30,7 @@ export const DOC_SECTIONS: { title: string; pages: { slug: string; title: string
       { slug: "calibration", title: "Calibration", description: "Whether a 70% pick really wins about 70% of the time." },
       { slug: "explaining-predictions", title: "Explaining predictions", description: "Turning a probability into the reasons shown on the site." },
       { slug: "player-projections", title: "Player projections", description: "Minutes, points, rebounds and assists per player, with 80% ranges." },
+      { slug: "projected-score", title: "Projected score", description: "Separate margin and total models for the final score, with 80% ranges." },
       { slug: "season-odds", title: "Season odds", description: "Simulating the rest of the season 10,000 times for playoff and title chances." },
     ],
   },

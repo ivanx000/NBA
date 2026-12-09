@@ -4,9 +4,11 @@ import Link from "next/link";
 import { type CSSProperties, type KeyboardEvent, useEffect, useRef, useState } from "react";
 
 import { FinalBadge } from "@/components/game/final-badge";
+import { ProjectedScoreLine } from "@/components/game/projected-score";
 import { restLabel } from "@/components/game/team-numbers";
 import { shortDate, tipoffET } from "@/lib/dates";
 import type { Side } from "@/lib/scene-store";
+import { roundedScore } from "@/lib/score";
 import { type GameExtras, predictedWinner, type SlateGame, verdict, winProb } from "@/lib/slate";
 import { hologramMatchup, readableTeamColor } from "@/lib/team-colors";
 import { teamPath } from "@/lib/team-page";
@@ -126,6 +128,14 @@ export function ResultsView({
       : shownP !== null
         ? `The model gives the ${shown.name} a ${pct(shownP)} chance${v?.right ? "" : `, and likes the ${otherTeam.name}`}.`
         : "";
+  // The projected score from the viewed team's side, under the verdict.
+  const projected = (() => {
+    if (!game.score) return null;
+    const r = roundedScore(game.score);
+    const mine = viewing === "home" ? r.home : r.away;
+    const theirs = viewing === "home" ? r.away : r.home;
+    return `Projected score: ${shown.abbr} ${mine}, ${otherTeam.abbr} ${theirs}.`;
+  })();
   // Staggered entrance: each block rises in a beat after the one above.
   let i = 0;
   const block = (extra?: CSSProperties) => ({ "--i": i++, ...extra }) as CSSProperties;
@@ -144,7 +154,7 @@ export function ResultsView({
       <section ref={scroller} className="results__scroll" aria-labelledby="results-heading">
         <div key={viewing} className="results__content">
           <p className="sr-only" aria-live="polite">
-            {`${shown.city} ${shown.name}. ${headline} ${detail}`}
+            {`${shown.city} ${shown.name}. ${headline} ${detail}${projected ? ` ${projected}` : ""}`}
           </p>
 
           <header className="results__top results__block" style={block()}>
@@ -157,6 +167,7 @@ export function ResultsView({
                 {headline}
               </h2>
               {detail && <p className="results__detail">{detail}</p>}
+              {projected && <p className="results__muted results__small results__projected">{projected}</p>}
               <div className="results__badge">
                 <FinalBadge game={game} />
               </div>
@@ -271,6 +282,20 @@ export function ResultsView({
                     </p>
                   )}
                 </div>
+                {game.score && (
+                  <div className="results__block" style={block()}>
+                    <h4 className="results__h">Projected score</h4>
+                    <ProjectedScoreLine
+                      game={game}
+                      score={game.score}
+                      colors={{ home: colors.home.color, away: colors.away.color }}
+                      compact
+                    />
+                    <p className="results__muted results__small">
+                      From separate margin and total models. Under a point reads as Even.
+                    </p>
+                  </div>
+                )}
                 <div className="results__block" style={block()}>
                   <h4 className="results__h">
                     Season series · {game.away.abbr} {game.headToHead.away}–{game.headToHead.home} {game.home.abbr}

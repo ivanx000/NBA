@@ -171,7 +171,7 @@ a.team-date:focus-visible {
 }
 .team-next a {
   display: grid;
-  grid-template-columns: 7rem 1fr auto auto;
+  grid-template-columns: 7rem 1fr auto auto auto;
   gap: 1rem;
   white-space: nowrap;
   align-items: baseline;
@@ -183,6 +183,10 @@ a.team-date:focus-visible {
 .team-next a:hover {
   color: var(--blue-hi);
   transform: translateX(4px);
+}
+.team-next__score {
+  text-align: right;
+  min-width: 6.5rem;
 }
 .team-next__prob {
   text-align: right;
