@@ -1,0 +1,92 @@
+{
+  "minutes_a": -16.20337641798225,
+  "minutes_b": 0.6570870758089993,
+  "widen": {
+    "pts": 0.12304710707015563,
+    "reb": 0.05227968105996794
+  },
+  "minutes_adopted": true,
+  "postseason_ranges": [
+    "pts",
+    "reb"
+  ],
+  "show": false,
+  "selected_on": "walk-forward 2016-17..2024-25 postseasons",
+  "rows": 14786,
+  "checks": {
+    "seasons": "2018-19..2024-25",
+    "plain": {
+      "rows": 11670.0,
+      "minutes_mae": 6.642267667429788,
+      "minutes_bias": -0.08586577543671232,
+      "minutes_baseline_mae": 5.674589267012145,
+      "pts_mae": 5.2774275325010365,
+      "pts_bias": 1.1333400365312534,
+      "pts_baseline_mae": 5.087531045551611,
+      "reb_mae": 2.109547578770615,
+      "reb_bias": 0.1860029716475318,
+      "reb_baseline_mae": 2.056321119136029,
+      "ast_mae": 1.418575766517177,
+      "ast_bias": 0.4208062988768486,
+      "ast_baseline_mae": 1.3798909495246257,
+      "pts_coverage": 0.7904884318766067,
+      "reb_coverage": 0.7880034275921165,
+      "ast_coverage": 0.8269922879177378
+    },
+    "minutes": {
+      "rows": 11670.0,
+      "minutes_mae": 5.536074080866607,
+      "minutes_bias": 0.27866648701171287,
+      "minutes_baseline_mae": 5.674589267012145,
+      "pts_mae": 5.120972553693471,
+      "pts_bias": 1.6013159766050524,
+      "pts_baseline_mae": 5.087531045551611,
+      "reb_mae": 2.010469453535618,
+      "reb_bias": 0.22662233938362208,
+      "reb_baseline_mae": 2.056321119136029,
+      "ast_mae": 1.4156084091653522,
+      "ast_bias": 0.5438224243607496,
+      "ast_baseline_mae": 1.3798909495246257,
+      "pts_coverage": 0.7820908311910882,
+      "reb_coverage": 0.7777206512425021,
+      "ast_coverage": 0.8203084832904884
+    },
+    "postseason_ranges": {
+      "rows": 11670.0,
+      "minutes_mae": 5.536074080866607,
+      "minutes_bias": 0.27866648701171287,
+      "minutes_baseline_mae": 5.674589267012145,
+      "pts_mae": 5.120972553693471,
+      "pts_bias": 1.6013159766050524,
+      "pts_baseline_mae": 5.087531045551611,
+      "reb_mae": 2.010469453535618,
+      "reb_bias": 0.22662233938362208,
+      "reb_baseline_mae": 2.056321119136029,
+      "ast_mae": 1.4156084091653522,
+      "ast_bias": 0.5438224243607496,
+      "ast_baseline_mae": 1.3798909495246257,
+      "pts_coverage": 0.8065981148243359,
+      "reb_coverage": 0.8067694944301628,
+      "ast_coverage": 0.8203084832904884
+    },
+    "chosen": {
+      "rows": 11670.0,
+      "minutes_mae": 5.536074080866607,
+      "minutes_bias": 0.27866648701171287,
+      "minutes_baseline_mae": 5.674589267012145,
+      "pts_mae": 5.120972553693471,
+      "pts_bias": 1.6013159766050524,
+      "pts_baseline_mae": 5.087531045551611,
+      "reb_mae": 2.010469453535618,
+      "reb_bias": 0.22662233938362208,
+      "reb_baseline_mae": 2.056321119136029,
+      "ast_mae": 1.4156084091653522,
+      "ast_bias": 0.5438224243607496,
+      "ast_baseline_mae": 1.3798909495246257,
+      "pts_coverage": 0.8065981148243359,
+      "reb_coverage": 0.8067694944301628,
+      "ast_coverage": 0.8203084832904884
+    }
+  },
+  "features_hash": "374bf973d89616f1"
+}

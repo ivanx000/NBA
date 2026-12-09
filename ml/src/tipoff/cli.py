@@ -262,6 +262,20 @@ def evaluate(
     from tipoff.evaluate.metrics import to_markdown
     from tipoff.models.final import TestAlreadyRunError, final_test, walk_forward
 
+    if postseason and player:
+        if test:
+            raise typer.BadParameter("no postseason player test yet: validate first",
+                                     param_hint="--test")  # fmt: skip
+        from tipoff.models import postseason_players as pplayers
+
+        res = pplayers.validate()
+        for name in ("plain", "minutes", "widened", "chosen"):
+            typer.echo(f"{name}: " + ", ".join(f"{k} {v:.3f}" for k, v in res[name].items()))
+        c = res["choice"]
+        typer.echo(f"minutes adopted: {c['minutes_adopted']}, ranges: {c['postseason_ranges']}, "
+                   f"show: {c['show']}")  # fmt: skip
+        return
+
     if postseason and score:
         from tipoff.models import postseason_score as pscore
 

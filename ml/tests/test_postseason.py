@@ -224,3 +224,44 @@ def test_backfilled_postseason_scores_use_only_earlier_information():
     earlier = preds.index[preds["game_date"] < last]
     pd.testing.assert_frame_equal(moved.loc[earlier, ["margin", "total"]],
                                   preds.loc[earlier, ["margin", "total"]])  # fmt: skip
+
+
+def _player_rows(lg, season_types):
+    from tipoff.features.build import build_tables
+    from tipoff.features.players import build_player_features
+
+    t = build_tables(lg["games"], lg["team_games"], lg["player_games"], elo_params=PARAMS)
+    df = build_player_features(t, lg["team_games"], lg["player_games"], season_types=season_types)
+    return df.set_index(["game_id", "player_id"])
+
+
+def test_postseason_player_rows_use_only_earlier_games(league):
+    from test_player_features import _perturb_players
+    from tipoff.features.players import FEATURE_COLUMNS as PLAYER_COLUMNS
+
+    types = ("regular", "playin", "playoffs")
+    rows = _player_rows(league, types)
+    post = rows[rows.index.get_level_values("game_id").str[:3].isin(["004", "005"])]
+    assert len(post) and post["season"].notna().all()
+    # The default table is still regular season only.
+    regular = _player_rows(league, ("regular",))
+    assert not regular.index.get_level_values("game_id").str[:3].isin(["004", "005"]).any()
+    # A playoff day's own box scores never reach its rows (or earlier ones).
+    day = sorted(post["game_date"].unique())[2]
+    moved = _player_rows(_perturb_players(league, day), types)
+    keep = rows.index[rows["game_date"] <= day]
+    pd.testing.assert_frame_equal(moved.loc[keep, PLAYER_COLUMNS], rows.loc[keep, PLAYER_COLUMNS])
+
+
+def test_postseason_player_adjustment():
+    from tipoff.models.postseason_players import PostseasonPlayerAdjust
+
+    pred = pd.DataFrame({"minutes": [30.0, 10.0], "pts": [15.0, 4.0], "pts_lo": [8.0, 0.0],
+                         "pts_hi": [22.0, 9.0], "reb": [6.0, 2.0], "reb_lo": [3.0, 0.0],
+                         "reb_hi": [9.0, 4.0], "ast": [3.0, 1.0], "ast_lo": [1.0, 0.0],
+                         "ast_hi": [5.0, 3.0]})  # fmt: skip
+    adj = PostseasonPlayerAdjust(minutes_a=1.0, minutes_b=0.1, widen={"pts": 1.0}).apply(pred)
+    assert np.allclose(adj["minutes"], [34.0, 12.0])
+    assert np.allclose(adj["pts"], [15.0 * 34 / 30, 4.0 * 12 / 10])
+    assert np.allclose(adj["pts_hi"], [22.0 * 34 / 30 + 1, 9.0 * 12 / 10 + 1])
+    assert (adj["pts_lo"] >= 0).all() and (adj["reb_lo"] <= adj["reb"]).all()

@@ -74,6 +74,7 @@ uv run tipoff evaluate --test --score   # the score models' one-time 2025-26 tes
 uv run tipoff evaluate --postseason     # the win model on the 2016-17..2024-25 postseasons -> ml/config/postseason.json
 uv run tipoff evaluate --test --postseason   # the win model's one-time 2025-26 postseason test (already run)
 uv run tipoff evaluate --postseason --score  # projected score on past postseasons -> ml/config/postseason_score.json
+uv run tipoff evaluate --postseason --player # player projections on past postseasons (result: left off)
 uv run tipoff evaluate --test --postseason --score  # the projected score's one-time 2025-26 postseason test (already run)
 uv run tipoff train --only champion    # fit on all games, register tipoff-game@champion
 uv run tipoff train --only player      # player projections: pick models on 2024-25 -> ml/config/player_model.json

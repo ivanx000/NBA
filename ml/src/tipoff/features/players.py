@@ -68,9 +68,12 @@ DAYS_REST_CAP = 10.0
 EWM_HALFLIFE = 5
 
 
-def _box_rows(player_games: pd.DataFrame, team_games: pd.DataFrame) -> pd.DataFrame:
-    """Regular-season appearances with the extra per-game inputs (starter proxy, usage)."""
-    pg = player_games[(player_games["season_type"] == "regular") & (player_games["minutes"] > 0)]
+def _box_rows(player_games: pd.DataFrame, team_games: pd.DataFrame,
+              season_types: tuple[str, ...] = ("regular",)) -> pd.DataFrame:  # fmt: skip
+    """Appearances (regular season unless ``season_types`` says otherwise) with the extra
+    per-game inputs (starter proxy, usage)."""
+    keep = player_games["season_type"].isin(season_types) & (player_games["minutes"] > 0)
+    pg = player_games[keep]
     pg = pg.copy()
     # Starter proxy: the team's five biggest minutes that night (the logs have no starter flag).
     rank = pg.groupby(["game_id", "team_id"])["minutes"].rank(method="first", ascending=False)
@@ -156,9 +159,9 @@ def _per36(num: pd.Series, minutes: pd.Series) -> pd.Series:
     return 36 * num / minutes.where(minutes > 0)
 
 
-def _team_index(tl: pd.DataFrame) -> pd.Series:
-    """Each regular-season team-game's position in the team's history (0, 1, 2, ...)."""
-    reg = tl[tl["season_type"] == "regular"].sort_values(["team_id", "game_date", "game_id"])
+def _team_index(tl: pd.DataFrame, season_types: tuple[str, ...] = ("regular",)) -> pd.Series:
+    """Each team-game's position in the team's history (0, 1, 2, ...), over ``season_types``."""
+    reg = tl[tl["season_type"].isin(season_types)].sort_values(["team_id", "game_date", "game_id"])
     idx = reg.groupby("team_id").cumcount()
     return pd.Series(idx.to_numpy(), index=pd.MultiIndex.from_frame(reg[["game_id", "team_id"]]))
 
@@ -197,10 +200,13 @@ def build_player_features(
     player_games: pd.DataFrame,
     upcoming_players: pd.DataFrame | None = None,
     first_season: str = FIRST_SEASON,
+    season_types: tuple[str, ...] = ("regular",),
 ) -> pd.DataFrame:
     """Player feature table (see module docstring). ``upcoming_players`` comes from
-    ``projection_candidates`` for games that are in ``tables`` as scheduled games."""
-    box = _box_rows(player_games, team_games)
+    ``projection_candidates`` for games that are in ``tables`` as scheduled games.
+    ``season_types`` adds postseason appearances to every player's series (Phase 19's
+    evaluation; the saved table is regular season only)."""
+    box = _box_rows(player_games, team_games, season_types)
     frames = [box[["game_id", "game_date", "team_id", "player_id", "player_name", "played",
                    *BOX]]]  # fmt: skip
     if upcoming_players is not None and not upcoming_players.empty:
@@ -219,7 +225,7 @@ def build_player_features(
     df["season"] = ctx["season"].to_numpy()
     df["opp_team_id"] = ctx["opp_team_id"].to_numpy()
     df["is_home"] = ctx["is_home"].astype(bool).to_numpy()
-    df["team_idx"] = _team_index(tables.tl).reindex(
+    df["team_idx"] = _team_index(tables.tl, season_types).reindex(
         pd.MultiIndex.from_frame(df[["game_id", "team_id"]])
     ).to_numpy()  # fmt: skip
 
