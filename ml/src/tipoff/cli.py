@@ -688,6 +688,20 @@ def _simulate_eval(backtest: bool, test: bool, force_retest: bool) -> None:
                 mlflow.log_metrics({k: float(v) for k, v in row.items()})
         typer.echo(f"backtest: chosen {chosen}; report in ml/reports/season_sim_validation.md\n"
                    + res["pooled"].round(4).to_string(index=False))  # fmt: skip
+    if backtest:
+        table = bt.postseason_report(bt.run_postseason(history))
+        setup_mlflow()
+        with mlflow.start_run(run_name="season sim backtest: postseason"):
+            mlflow.set_tags({"kind": "season-sim", "phase": "19"})
+            mlflow.log_params({"n_sims": bt.POST_CONFIG.n_sims,
+                               "seasons": ",".join(bt.BACKTEST_SEASONS)})  # fmt: skip
+            for r in table.itertuples(index=False):
+                stage = r.stage.replace(" ", "_").replace("-", "_")
+                mlflow.log_metrics({f"{r.config}_{stage}_{e}_brier": float(getattr(r, e))
+                                    for e in bt.POST_EVENTS})  # fmt: skip
+            mlflow.log_artifact(str(bt.REPORTS_DIR / "season_sim_postseason.md"))
+        typer.echo("postseason: report in ml/reports/season_sim_postseason.md\n"
+                   + table.round(4).to_string(index=False))  # fmt: skip
     if test:
         pooled = bt.evaluate_test_season(history, chosen, force=force_retest)
         typer.echo(f"test {TEST_SEASON}:\n" + pooled.round(4).to_string(index=False))

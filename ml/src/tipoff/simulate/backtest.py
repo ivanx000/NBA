@@ -172,3 +172,116 @@ def evaluate_test_season(history: pd.DataFrame, chosen: str, force: bool = False
         "April).\n\n" + "\n".join(lines) + "\n"
     )
     return pooled
+
+
+# --- Postseason (Phase 19) ---------------------------------------------------------------------
+
+POST_EVENTS = {"playoffs": "playoff_prob", "round2": "round2_prob",
+               "conf_finals": "conf_finals_prob", "finals": "finals_prob",
+               "title": "title_prob"}  # fmt: skip
+POST_STAGES = ("play-in", "round 1", "round 2", "conference finals", "finals")
+POST_CONFIG = SimConfig(n_sims=4000, hot=True)
+
+
+def postseason_outcomes(history: pd.DataFrame, season: str) -> pd.DataFrame:
+    """team_id -> 0/1 for how far each team got."""
+    base = outcomes(history, season).set_index("team_id")
+    po = history[(history["season"] == season) & (history["season_type"] == "playoffs")]
+    teams_in = {r: set(g["home_team_id"]) | set(g["away_team_id"])
+                for r, g in po.groupby(po["game_id"].str[7])}  # fmt: skip
+    base["round2"] = [int(t in teams_in.get("2", set())) for t in base.index]
+    base["finals"] = [int(t in teams_in.get("4", set())) for t in base.index]
+    return base.reset_index()
+
+
+def postseason_stages(history: pd.DataFrame, season: str) -> dict[str, date]:
+    """The first day of each postseason stage: the play-in, then each playoff round."""
+    g = history[history["season"] == season]
+    starts = {"play-in": g.loc[g["season_type"] == "playin", "game_date"].min()}
+    po = g[g["season_type"] == "playoffs"]
+    for r, name in zip("1234", POST_STAGES[1:], strict=True):
+        starts[name] = po.loc[po["game_id"].str[7] == r, "game_date"].min()
+    return {k: pd.Timestamp(v).date() for k, v in starts.items()}
+
+
+def run_postseason(history: pd.DataFrame, seasons: tuple[str, ...] = BACKTEST_SEASONS,
+                   params: EloParams | None = None) -> pd.DataFrame:  # fmt: skip
+    """At the start of each stage, the simulator that follows the real results so far
+    (``follows``) next to the odds from before the play-in carried forward (``frozen``)."""
+    if TEST_SEASON in seasons:
+        raise ValueError(f"{TEST_SEASON} is the test season; the backtest never uses it")
+    params = params or EloParams.load()
+    rows: list[pd.DataFrame] = []
+    for season in seasons:
+        truth = postseason_outcomes(history, season).set_index("team_id")
+        schedule = history[(history["season"] == season) & (history["season_type"] == "regular")]
+        stages = postseason_stages(history, season)
+        frozen = None
+        for stage, day in stages.items():
+            out = simulate_season(history, schedule, season, day, params, POST_CONFIG)
+            out = out.join(truth, on="team_id").assign(season=season, stage=stage, as_of=day)
+            frozen = out if frozen is None else frozen
+            rows.append(out.assign(config="follows"))
+            rows.append(frozen.assign(config="frozen", stage=stage, as_of=day))
+    out = pd.concat(rows, ignore_index=True)
+    out.attrs["history"] = history
+    return out
+
+
+def postseason_report(preds: pd.DataFrame,
+                      path=REPORTS_DIR / "season_sim_postseason.md") -> pd.DataFrame:  # fmt: skip
+    """Brier score per stage and event; and whether teams already through (or out) show 1 (or
+    0): the simulated bracket matches the real one."""
+    out = []
+    for (config, stage), g in preds.groupby(["config", "stage"], sort=False):
+        row: dict = {"config": config, "stage": stage}
+        for event, col in POST_EVENTS.items():
+            p, y = g[col].to_numpy(), g[event].to_numpy()
+            row[event] = float(np.mean((p - y) ** 2))
+        out.append(row)
+    table = pd.DataFrame(out)
+    order = {s: i for i, s in enumerate(POST_STAGES)}
+    table = table.sort_values(["stage", "config"], key=lambda s: s.map(order)
+                              if s.name == "stage" else s)  # fmt: skip
+    # Settled: once a series is over, its winner is through to the next round (chance 1) and its
+    # loser is out (0) in every simulation; play-in losers are out of the playoffs.
+    nxt = {"1": "round2", "2": "conf_finals", "3": "finals", "4": "title"}
+    follows = preds[preds["config"] == "follows"]
+    gaps: dict[str, float] = {}
+    for (season, day), g in follows.groupby(["season", "as_of"]):
+        g = g.set_index("team_id")
+        hist = preds.attrs["history"]
+        done = hist[(hist["season"] == season) & (pd.to_datetime(hist["game_date"])
+                    < pd.Timestamp(day))]  # fmt: skip
+        po = done[done["season_type"] == "playoffs"]
+        for (rnd, _series), sg in po.groupby([po["game_id"].str[7], po["game_id"].str[:9]]):
+            won = np.where(sg["home_pts"] > sg["away_pts"], sg["home_team_id"],
+                           sg["away_team_id"])  # fmt: skip
+            counts = pd.Series(won).value_counts()
+            if counts.max() < 4:
+                continue
+            winner = counts.idxmax()
+            loser = (set(sg["home_team_id"]) | set(sg["away_team_id"])) - {winner}
+            col = POST_EVENTS[nxt[rnd]]
+            gaps[nxt[rnd]] = max(gaps.get(nxt[rnd], 0.0), 1 - g.loc[winner, col],
+                                 *(g.loc[t, col] for t in loser))  # fmt: skip
+    checks = [f"| {e} | {gaps[e]:.4f} |" for e in ("round2", "conf_finals", "finals", "title")
+              if e in gaps]  # fmt: skip
+    head = "| Stage | Config | " + " | ".join(f"{e} (Brier)" for e in POST_EVENTS) + " |"
+    lines = [head, "|" + "---|" * (2 + len(POST_EVENTS))]
+    for r in table.itertuples(index=False):
+        lines.append(f"| {r.stage} | {r.config} | "
+                     + " | ".join(f"{getattr(r, e):.4f}" for e in POST_EVENTS) + " |")  # fmt: skip
+    path.write_text(
+        "# Season simulator: the postseason (Phase 19)\n\n"
+        f"Seasons {', '.join(BACKTEST_SEASONS)}, simulated on the first day of the play-in and of "
+        f"each playoff round ({POST_CONFIG.n_sims:,} simulations). **follows** keeps the real "
+        "play-in results and series scores played so far and simulates the rest, with ratings "
+        "updated through the real postseason games; **frozen** is the odds from before the "
+        "play-in, carried forward. Lower is better.\n\n" + "\n".join(lines) + "\n\n"
+        "## The bracket matches the real one\n\nFor every series already over on a stage's "
+        "first day, the largest gap between its winner's chance of the next round and 1, and "
+        "its loser's and 0 (0 = every simulation has the real bracket).\n\n"
+        "| Next round | Largest gap |\n|---|---|\n" + "\n".join(checks) + "\n"
+    )
+    return table

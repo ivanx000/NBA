@@ -15,7 +15,10 @@ from sqlalchemy import Engine, MetaData, Table, text
 
 from tipoff.config import CURRENT_SEASON, RAW_CDN_DIR, STAGED_DIR
 from tipoff.db import upsert
-from tipoff.simulate.season import REGULAR_PREFIX, SimConfig, simulate_season
+from tipoff.simulate.season import SimConfig, simulate_season
+
+# Schedule id prefixes the odds use (the NBA Cup final, 006, counts for nothing).
+PREFIX_TO_TYPE = {"002": "regular", "005": "playin", "004": "playoffs"}
 
 TODAY_SQL = text("""
     select p.game_id, p.home_win_prob
@@ -31,14 +34,16 @@ ODDS_COLUMNS = ["wins_now", "losses_now", "wins_mean", "losses_mean", "wins_p10"
 @dataclass
 class Inputs:
     history: pd.DataFrame  # played games, staged format
-    schedule: pd.DataFrame  # this season's regular-season schedule (cdn)
+    schedule: pd.DataFrame  # this season's schedule (cdn): regular season, play-in, playoffs
 
 
 def load_inputs(season: str = CURRENT_SEASON) -> Inputs:
-    """Staged history, plus finished games on the schedule whose box scores aren't staged yet."""
+    """Staged history, plus finished games on the schedule whose box scores aren't staged yet.
+    The simulator plays only the regular-season part of the schedule; finished play-in and
+    playoff games are real results it keeps."""
     history = pd.read_parquet(STAGED_DIR / "games.parquet")
     schedule = pd.read_parquet(RAW_CDN_DIR / "schedule" / f"{season}.parquet")
-    schedule = schedule[schedule["game_id"].str.startswith(REGULAR_PREFIX)]
+    schedule = schedule[schedule["game_id"].str[:3].isin(PREFIX_TO_TYPE)]
     return Inputs(add_schedule_finals(history, schedule, season), schedule)
 
 
@@ -48,7 +53,8 @@ def add_schedule_finals(history: pd.DataFrame, schedule: pd.DataFrame, season: s
     if done.empty:
         return history
     extra = pd.DataFrame({
-        "game_id": done["game_id"], "season": season, "season_type": "regular",
+        "game_id": done["game_id"], "season": season,
+        "season_type": done["game_id"].str[:3].map(PREFIX_TO_TYPE),
         "game_date": pd.to_datetime(done["game_date"]),
         "home_team_id": done["home_team_id"].astype(int),
         "away_team_id": done["away_team_id"].astype(int),

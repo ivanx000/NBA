@@ -69,3 +69,15 @@ def test_schedule_finals_fill_in_unstaged_games():
     out = add_schedule_finals(history, schedule, "2026-27")
     assert list(out["game_id"]) == ["0022600001", "0022600002"]
     assert not out.iloc[1]["home_win"]
+
+
+def test_schedule_finals_keep_their_season_type():
+    history = pd.DataFrame({"game_id": ["0022600001"], "season": "2026-27"})
+    schedule = pd.DataFrame({
+        "game_id": ["0052600101", "0042600101"], "status": ["final", "final"],
+        "game_date": ["2027-04-14", "2027-04-18"], "home_team_id": [BOS, BOS],
+        "away_team_id": [NYK, NYK], "home_score": [100, 99], "away_score": [90, 101],
+        "is_neutral": False,
+    })  # fmt: skip
+    out = add_schedule_finals(history, schedule, "2026-27")
+    assert list(out["season_type"].iloc[1:]) == ["playin", "playoffs"]

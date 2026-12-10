@@ -15,7 +15,11 @@ seeing the future (``tests/test_simulate.py`` checks this).
   82 games. Each missing game is played against a league-average opponent at a neutral site; it
   counts for wins only (not head-to-head or conference record).
 - **Standings:** ``tiebreak.rank`` per division (division winners) and per conference (seeds).
-- **Postseason:** ``bracket.postseason``.
+- **Postseason:** ``bracket.postseason``, with the real seeds once play-in or round-1 games
+  are played or on the schedule (``bracket.real_seeds``), keeping the season's real play-in
+  and playoff results played before ``as_of`` (``bracket.Known``) and simulating only the
+  rest. Ratings going into the postseason include the real postseason games (Elo runs through
+  every game).
 """
 
 from __future__ import annotations
@@ -131,6 +135,8 @@ def simulate_season(
 
     hist = history[pd.to_datetime(history["game_date"]) < cutoff].assign(played=True)
     current = hist[(hist["season"] == season) & (hist["season_type"] == "regular")]
+    post_played = hist[(hist["season"] == season)
+                       & hist["season_type"].isin(["playin", "playoffs"])]  # fmt: skip
     ratings0 = current_ratings(hist, params, season)
     hfa = season_home_adv(hist, params, season)
     k_eff = params.k * mov_multiplier(hist[hist["season_type"] == "regular"], params)
@@ -182,7 +188,16 @@ def simulate_season(
 
     key = rng.random((n, n_teams))
     seeds = _seed_all(wins, conf_wins, h2h, key, conf, div)
-    post = bracket.postseason(seeds["East"], seeds["West"], wins, ratings, hfa, key, rng)
+    # Once the postseason is set, its real seeds (ties the simulation can't break the NBA's way):
+    # from games played, and from the schedule once no regular-season game is left (a backfilled
+    # day earlier in the season must not see a bracket that was drawn later).
+    bracket_games = [post_played]
+    if len(home) == 0:
+        bracket_games.append(schedule[schedule["game_id"].str[:3].isin(["004", "005"])])
+    fixed = bracket.real_seeds(pd.concat(bracket_games), idx)
+    seeds = {c: bracket.fix_seeds(order, fixed) for c, order in seeds.items()}
+    known = bracket.Known.from_games(post_played, idx)
+    post = bracket.postseason(seeds["East"], seeds["West"], wins, ratings, hfa, key, rng, known)
 
     rows = []
     for t, team_id in enumerate(league.team_ids):
@@ -209,7 +224,8 @@ def simulate_season(
         })  # fmt: skip
     out = pd.DataFrame(rows)
     out.attrs.update(season=season, as_of=as_of, n_sims=n, method=config.method,
-                     remaining_games=len(home), missing_games=int(short.sum()))  # fmt: skip
+                     remaining_games=len(home), missing_games=int(short.sum()),
+                     postseason_games=len(post_played))  # fmt: skip
     return out
 
 

@@ -218,3 +218,58 @@ def test_stronger_teams_project_higher(league_games):
     out = _sim(league_games, config=SimConfig(n_sims=1000, season_games=58))
     assert out["rating"].corr(out["wins_mean"]) > 0.7
     assert out.loc[out["rating"].idxmax(), "title_prob"] > 1 / 30
+
+
+# --- Phase 19: real postseason results ---------------------------------------------------------
+
+
+def test_known_results_are_kept():
+    rng = np.random.default_rng(2)
+    n = 4000
+    ratings = np.tile([1700.0, 1400.0, 1500.0, 1500.0], (n, 1))
+    a, b, c, d = (np.full(n, i) for i in range(4))
+    swept = bracket.Known(series={(0, 1): (0, 4)})  # the weaker team already won four
+    assert (bracket.series(a, b, ratings, 60.0, rng, swept) == 1).all()
+    down = bracket.Known(series={(2, 3): (0, 3)})  # team 2 is down 0-3 on even ratings
+    assert (bracket.series(c, d, ratings, 60.0, rng, down) == 2).mean() < 0.1
+    # Either team may hold home court: the pair is found in either order.
+    assert (bracket.series(b, a, ratings, 60.0, rng, swept) == 1).all()
+    played = bracket.Known(games={(0, 1): 1})
+    winner, loser = bracket.single_game(a, b, ratings, 60.0, rng, played)
+    assert (winner == 1).all() and (loser == 0).all()
+
+
+def test_real_seeds_from_game_ids():
+    idx = {100 + i: i for i in range(8)}
+    games = pd.DataFrame({
+        "game_id": ["0042500101", "0042500133", "0052500101", "0052500111", "0042500111"],
+        "home_team_id": [100, 103, 106, 108, 101],  # 4v5 game 3: the 5 seed is at home
+        "away_team_id": [107, 104, 107, 109, 106],
+    })  # fmt: skip
+    seeds = bracket.real_seeds(games, idx | {108: 8, 109: 9})
+    # Round 1 gives 1-6 only (its 7 and 8 come out of the play-in); the play-in gives 7-10.
+    assert seeds == {0: 1, 4: 4, 3: 5, 6: 7, 7: 8, 8: 9, 9: 10, 1: 2}
+    order = np.tile(np.arange(15), (3, 1))
+    fixed = bracket.fix_seeds(order, {4: 4, 3: 5})
+    assert (fixed[:, 3] == 4).all() and (fixed[:, 4] == 3).all()
+    assert (np.sort(fixed, axis=1) == np.arange(15)).all()
+
+
+def test_season_odds_follow_a_finished_series(league_games):
+    done = _sim(league_games, as_of=date(2026, 6, 1))
+    east = done[done["conference"] == "East"]
+    by_seed = {int(np.argmax(p)) + 1: t for t, p in zip(east["team_id"], east["seed_probs"],
+                                                         strict=True)}  # fmt: skip
+    four, five = by_seed[4], by_seed[5]
+    # The 5 seed sweeps the 4 seed (series 3 of round 1), then the odds are run again.
+    games = [{"game_id": f"00425001{3}{g}", "season": SEASON, "season_type": "playoffs",
+              "game_date": pd.Timestamp("2026-04-20") + pd.Timedelta(days=2 * g),
+              "home_team_id": four if g in (1, 2) else five,
+              "away_team_id": five if g in (1, 2) else four,
+              "home_pts": 100 if g in (1, 2) else 110, "away_pts": 110 if g in (1, 2) else 100,
+              "home_win": g not in (1, 2), "is_neutral": False, "overtimes": 0}
+             for g in range(1, 5)]  # fmt: skip
+    history = pd.concat([league_games, pd.DataFrame(games)], ignore_index=True)
+    out = _sim(history, as_of=date(2026, 6, 1)).set_index("team_id")
+    assert out.loc[five, "round2_prob"] == 1.0 and out.loc[four, "round2_prob"] == 0.0
+    assert out.loc[four, "playoff_prob"] == 1.0

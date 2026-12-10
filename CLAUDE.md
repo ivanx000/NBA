@@ -91,7 +91,7 @@ uv run tipoff backfill --what postseason [--target prod]  # play-in and playoff 
 uv run tipoff backfill --what postseason-scores [--target prod]  # their projected scores
 uv run tipoff freshness-check [--target prod]
 uv run tipoff simulate [--date today] [--target prod]   # season odds -> season_odds (part of daily)
-uv run tipoff simulate --backtest      # score the simulator on 2021-22..2024-25 (MLflow + report)
+uv run tipoff simulate --backtest      # score the simulator on 2021-22..2024-25, regular season and postseason (MLflow + reports)
 uv run tipoff backfill --what odds [--target prod]   # season odds for every day this season
 uv run tipoff backfill --what scores [--target prod] # projected scores, weekly walk-forward (2025-26 and this season)
 uv run tipoff daily --target prod --if-needed        # local fallback (launchd, scripts/daily.sh)
