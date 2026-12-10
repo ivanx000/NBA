@@ -49,7 +49,8 @@ describe("picking a winner", () => {
     expect(pickBlocker(game("a", { status: "postponed" }))).toMatch(/postponed/);
     expect(pickBlocker(game("a", { prediction: null }))).toMatch(/pending/);
     expect(pickBlocker(game("a", { prediction: null, status: "live" }))).toMatch(/before tip-off/);
-    expect(pickBlocker(game("a", { prediction: null, seasonType: "playoffs" }))).toMatch(/regular-season/);
+    expect(pickBlocker(game("a", { prediction: null, seasonType: "playoffs" }))).toMatch(/pending/);
+    expect(pickBlocker(game("a", { prediction: null, seasonType: "cup_final" }))).toMatch(/NBA Cup final/);
     // A finished game can always be picked: the final score judges it.
     expect(pickBlocker(game("a", { prediction: null, status: "final", homeScore: 90, awayScore: 99 }))).toBeNull();
   });

@@ -303,3 +303,11 @@
 .perf-tile:hover .perf-tile__value {
   text-shadow: 0 0 24px rgba(91, 140, 255, 0.55);
 }
+
+/* Regular season / Playoffs, then the season toggle (Phase 19). */
+.perf-switches {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem 2.6rem;
+}

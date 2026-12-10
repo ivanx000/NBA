@@ -14,7 +14,7 @@ export default function GameNotFound() {
       }
     >
       <p>
-        There&apos;s no regular-season game with that ID here. The link may be mistyped, or the game may be from
+        There&apos;s no game with that ID here. The link may be mistyped, or the game may be from
         before 2025-26.
       </p>
     </StatusPage>

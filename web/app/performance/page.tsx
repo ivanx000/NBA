@@ -18,8 +18,9 @@ export const metadata: Metadata = pageMeta({
 async function Report() {
   // Results land through the day; read at request time (the query itself is cached).
   await connection();
-  const seasons = await getGradedSeasons();
-  return <PerformanceView seasons={seasons.slice(0, 2).map((s) => seasonSummary(s.season, s.games))} />;
+  const [seasons, playoffs] = await Promise.all([getGradedSeasons(), getGradedSeasons(true)]);
+  const summarize = (list: typeof seasons) => list.slice(0, 2).map((s) => seasonSummary(s.season, s.games));
+  return <PerformanceView seasons={summarize(seasons)} playoffs={summarize(playoffs)} />;
 }
 
 export default function Page() {

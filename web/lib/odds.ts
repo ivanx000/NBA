@@ -2,6 +2,7 @@
  * Season odds from the season simulator (ml/src/tipoff/simulate, table season_odds): types and
  * pure helpers for /odds.
  */
+import type { BracketGame } from "@/lib/bracket";
 import type { Conference } from "@/lib/teams";
 
 export interface TeamOdds {
@@ -45,6 +46,8 @@ export interface SeasonOddsReport {
   /** The same teams about a week earlier (null before the season's second week). */
   weekAgo: { asOf: string; teams: Record<number, TeamOdds> } | null;
   history: OddsPoint[];
+  /** The season's play-in and playoff games so far, any status (empty before the postseason). */
+  postseason?: BracketGame[];
 }
 
 /**

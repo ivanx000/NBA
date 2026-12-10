@@ -29,7 +29,10 @@ const BLUE = "#5b8cff";
 const MUTED = "rgba(243, 246, 252, 0.55)";
 const GRID = "rgba(243, 246, 252, 0.08)";
 
-function seasonLabel(i: number, season: string) {
+type Kind = "regular" | "playoffs";
+
+function seasonLabel(i: number, season: string, kind: Kind) {
+  if (kind === "playoffs") return `${season} postseason`;
   return i === 0 ? `This season · ${season}` : `Last season · ${season}`;
 }
 
@@ -279,24 +282,46 @@ function PickTable({ rows }: { rows: PickRow[] }) {
   );
 }
 
-/** The report card: season toggle, headline tiles, rolling accuracy, calibration, calls, picks. */
-export function PerformanceView({ seasons }: { seasons: SeasonSummary[] }) {
+/**
+ * The report card: regular season or playoffs, season toggle, headline tiles, rolling accuracy,
+ * calibration, calls, picks. Postseason games are graded apart from the regular season (Phase 19).
+ */
+export function PerformanceView({ seasons: regular, playoffs = [] }: { seasons: SeasonSummary[]; playoffs?: SeasonSummary[] }) {
+  const [kind, setKind] = useState<Kind>("regular");
   const [index, setIndex] = useState(0);
   const reduced = useReducedMotion();
+  const seasons = kind === "playoffs" ? playoffs : regular;
   const s = seasons[index];
   const homeAcc = useMemo(() => s?.card.home.accuracy ?? HOME_RATE, [s]);
+  const kindToggle = playoffs.length > 0 && (
+    <Seg
+      label="Games"
+      value={kind}
+      set={(k) => {
+        setKind(k);
+        setIndex(0);
+      }}
+      options={[["regular", "Regular season"], ["playoffs", "Playoffs"]]}
+    />
+  );
   if (!s) return <p className="mt-10 text-muted-foreground">No graded games yet. Check back after the first results.</p>;
   const { model, elo, home } = s.card;
+  const post = kind === "playoffs";
 
   return (
     <div className="perf">
-      {seasons.length > 1 && (
-        <div className="perf-seg perf-seasons" role="group" aria-label="Season">
-          {seasons.map((x, i) => (
-            <button key={x.season} type="button" aria-pressed={i === index} onClick={() => setIndex(i)}>
-              {seasonLabel(i, x.season)}
-            </button>
-          ))}
+      {(kindToggle || seasons.length > 1) && (
+        <div className="perf-switches">
+          {kindToggle}
+          {seasons.length > 1 && (
+            <div className="perf-seg perf-seasons" role="group" aria-label="Season">
+              {seasons.map((x, i) => (
+                <button key={x.season} type="button" aria-pressed={i === index} onClick={() => setIndex(i)}>
+                  {seasonLabel(i, x.season, kind)}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
@@ -310,7 +335,9 @@ export function PerformanceView({ seasons }: { seasons: SeasonSummary[] }) {
           ? `${s.live} live picks (published before tip-off) and ${s.backfill.toLocaleString()} walk-forward backtest picks (a model trained only on games before that week), ${shortDate(s.from)} to ${shortDate(s.to)}.`
           : s.live > 0
             ? `${s.live} live picks, published before tip-off.`
-            : `${s.backfill.toLocaleString()} walk-forward backtest picks: each made by a model trained only on games before that week.`}
+            : post
+              ? `${s.backfill.toLocaleString()} backtest picks from the ${s.season} play-in and playoffs, each made by a model trained only on regular-season games through that season.`
+              : `${s.backfill.toLocaleString()} walk-forward backtest picks: each made by a model trained only on games before that week.`}
       </p>
 
       <div className="perf-tiles">
@@ -326,7 +353,8 @@ export function PerformanceView({ seasons }: { seasons: SeasonSummary[] }) {
             <CountUp value={model.n} format={(n) => Math.round(n).toLocaleString()} />
           </p>
           <p className="perf-tile__note">
-            Regular-season games that finished, each with a probability set before tip-off.
+            {post ? "Play-in and playoff games" : "Regular-season games"} that finished, each with a probability set
+            before tip-off.
           </p>
         </div>
       </div>
@@ -415,13 +443,22 @@ export function PerformanceView({ seasons }: { seasons: SeasonSummary[] }) {
 
       <ProjectedScores grades={s.score} />
 
-      <PickTable key={s.season} rows={s.recent} />
+      <PickTable key={`${kind}-${s.season}`} rows={s.recent} />
 
-      <p className="perf-muted perf-small">
-        Graded on finished regular-season games only. The home-team baseline always picks the home team at{" "}
-        {pct(HOME_RATE, 1)}, the home win rate in the training years. Elo uses the same pregame ratings the model sees.
-        The model was tested once on the 2025-26 season before going live; it hasn&apos;t been tuned on these numbers.
-      </p>
+      {post ? (
+        <p className="perf-muted perf-small">
+          Graded on finished play-in and playoff games, apart from the regular season. The model trains on regular-season
+          games only; its postseason picks were checked on the 2016-17 to 2024-25 postseasons and tested once on 2025-26.
+          Projected totals for these games come down about 8 points, because playoff games score less. The home-team
+          baseline picks the home team at {pct(HOME_RATE, 1)}, the regular-season rate.
+        </p>
+      ) : (
+        <p className="perf-muted perf-small">
+          Graded on finished regular-season games only. The home-team baseline always picks the home team at{" "}
+          {pct(HOME_RATE, 1)}, the home win rate in the training years. Elo uses the same pregame ratings the model sees.
+          The model was tested once on the 2025-26 season before going live; it hasn&apos;t been tuned on these numbers.
+        </p>
+      )}
     </div>
   );
 }

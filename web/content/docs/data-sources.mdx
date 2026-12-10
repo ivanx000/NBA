@@ -31,8 +31,9 @@ history and today.
 
 ## What's included
 
-- Regular-season games only. Preseason, All-Star, play-in and playoff games are dropped (they're
-  ingested, so playoffs could be added later).
+- The models train on regular-season games. Play-in and playoff games get win picks and projected
+  scores too, from models trained on the regular season (see Limitations); preseason and All-Star
+  games are dropped.
 - NBA Cup group and knockout games count (they're regular-season games); the Cup final doesn't.
 - The game ID's prefix decides the type: `002` regular season, `004` playoffs, `005` play-in, and so on.
 

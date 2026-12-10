@@ -5,6 +5,7 @@ import { useMemo, useState } from "react";
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 
 import { useReducedMotion } from "@/hooks/use-reduced-motion";
+import { buildBracket } from "@/lib/bracket";
 import { shortDate } from "@/lib/dates";
 import {
   conferenceTable,
@@ -21,6 +22,7 @@ import { readableTeamColor } from "@/lib/team-colors";
 import { teamPath } from "@/lib/team-page";
 import { type Conference, requireTeam } from "@/lib/teams";
 
+import { BracketView } from "./bracket-view";
 import "./odds.css";
 
 const BLUE = "#5b8cff";
@@ -213,6 +215,7 @@ export function OddsView({ report }: { report: SeasonOddsReport }) {
   const favorite = useMemo(() => [...report.teams].sort((a, b) => b.titleProb - a.titleProb)[0], [report.teams]);
   const [selected, setSelected] = useState(favorite.teamId);
   const select = (teamId: number) => setSelected(teamId);
+  const bracket = useMemo(() => buildBracket(report.postseason ?? []), [report.postseason]);
   return (
     <div className="odds">
       <p className="odds-headline">
@@ -222,6 +225,7 @@ export function OddsView({ report }: { report: SeasonOddsReport }) {
         As of {shortDate(report.asOf)} · {report.nSims.toLocaleString("en-US")} simulated seasons · top six go straight to the
         playoffs, 7–10 play in. &ldquo;—&rdquo; means it happened in none of them. <Link href="/docs/season-odds">How it works</Link>
       </p>
+      {bracket && <BracketView bracket={bracket} teams={report.teams} />}
       {CONFERENCES.map((c) => (
         <ConferenceTable key={c} conference={c} report={report} selected={selected} />
       ))}

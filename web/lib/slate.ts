@@ -1,6 +1,7 @@
 import type { PlayerAdvanced, TeamAdvanced } from "@/lib/advanced-stats";
 import type { StoredFactor } from "@/lib/factor-copy";
 import type { GamePlayers } from "@/lib/players";
+import type { SeriesContext } from "@/lib/postseason";
 import type { ProjectedScore } from "@/lib/score";
 import type { TeamStats } from "@/lib/team-stats";
 import type { PastGame, RecentGame } from "./team-stats";
@@ -47,6 +48,8 @@ export interface SlateGame {
   players: GamePlayers;
   /** The projected score (Phase 18); null or missing when none was published. */
   score?: ProjectedScore | null;
+  /** Play-in and playoff games: the series and its score going in (Phase 19). */
+  series?: SeriesContext | null;
 }
 
 /** The home page's games: today only, plus the next game day when today has none. */
@@ -109,7 +112,7 @@ export function pickBlocker(game: SlateGame): string | null {
   if (game.status === "postponed") return "This game was postponed.";
   if (game.prediction || actualWinner(game)) return null;
   if (game.status !== "scheduled") return "No prediction was made before tip-off.";
-  if (game.seasonType !== "regular") return "Predictions cover regular-season games only.";
+  if (game.seasonType === "cup_final") return "Predictions don't cover the NBA Cup final.";
   return "Prediction pending. Predictions are published around 9 AM ET on game day.";
 }
 

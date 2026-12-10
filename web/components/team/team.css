@@ -268,3 +268,11 @@ a.team-date:focus-visible {
     display: none;
   }
 }
+
+/* Play-in and playoff games: the stage and series score, under the opponent. */
+.team-stage {
+  display: block;
+  margin-top: 0.15rem;
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}

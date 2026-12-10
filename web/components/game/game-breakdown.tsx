@@ -3,6 +3,7 @@ import { type CSSProperties } from "react";
 
 import type { GameDetail } from "@/lib/db/queries";
 import { shortDate, tipoffET } from "@/lib/dates";
+import { POSTSEASON_PLAYERS_NOTE } from "@/lib/postseason";
 import { predictedWinner, type Side, type SlateTeam, winProb } from "@/lib/slate";
 import { hologramMatchup, readableTeamColor } from "@/lib/team-colors";
 import type { RecentGame } from "@/lib/team-stats";
@@ -195,9 +196,11 @@ export function GameBreakdown({ detail }: { detail: GameDetail }) {
         </h2>
         {game.players.home.length + game.players.away.length === 0 ? (
           <p className="breakdown__muted">
-            {game.status === "scheduled"
-              ? "Projected lines are published with the prediction, around 9 AM ET on game day."
-              : "No player lines were projected before this game."}
+            {game.series
+              ? POSTSEASON_PLAYERS_NOTE
+              : game.status === "scheduled"
+                ? "Projected lines are published with the prediction, around 9 AM ET on game day."
+                : "No player lines were projected before this game."}
           </p>
         ) : (
           <>

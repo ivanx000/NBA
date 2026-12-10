@@ -50,6 +50,10 @@ export interface TeamGame {
   source: "live" | "backfill" | null;
   /** The projected score (Phase 18), from the game's home/away view; null when none was published. */
   score?: ProjectedScore | null;
+  /** Play-in and playoff games: the stage and series score going in (Phase 19). */
+  stage?: string | null;
+  /** An "if necessary" game whose series is already over (not shown). */
+  decided?: boolean;
 }
 
 export interface TeamPageData {

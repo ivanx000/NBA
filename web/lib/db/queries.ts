@@ -7,6 +7,7 @@ import type { StoredFactor } from "@/lib/factor-copy";
 import type { SeasonOddsReport, TeamOdds } from "@/lib/odds";
 import type { GradedGame } from "@/lib/performance";
 import { type GamePlayers, NO_PLAYERS, type PlayerLine } from "@/lib/players";
+import { seriesContext, type SeriesGame, seriesInfo } from "@/lib/postseason";
 import { type ProjectedScore, toProjectedScore } from "@/lib/score";
 import type { GameAdvanced, GameExtras, GameStatus, Slate, SlateGame, SlateTeam } from "@/lib/slate";
 import { leagueAverage, type RatingPoint, type TeamGame, type TeamPageData } from "@/lib/team-page";
@@ -179,6 +180,27 @@ function selectGames(db: Db) {
     .leftJoin(currentScorePredictions, eq(games.gameId, currentScorePredictions.gameId));
 }
 
+/** Every finished game of the postseason series among ``ids`` (for series scores and labels). */
+async function seriesGamesFor(db: Db, ids: readonly string[]): Promise<SeriesGame[]> {
+  const keys = [...new Set(ids.map((id) => seriesInfo(id)?.key).filter((k): k is string => !!k))];
+  if (!keys.length) return [];
+  const result = await db.execute(sql`
+    select game_id, home_team_id, away_team_id, home_score, away_score from games
+     where substr(game_id, 1, 9) in (${sql.join(keys.map((k) => sql`${k}`), sql`, `)})
+       and status = 'final' and home_score is not null and away_score is not null`);
+  return rows<{ game_id: string; home_team_id: number; away_team_id: number; home_score: number; away_score: number }>(
+    result,
+  ).map((r) => ({
+    gameId: r.game_id,
+    homeTeamId: Number(r.home_team_id),
+    awayTeamId: Number(r.away_team_id),
+    homeScore: Number(r.home_score),
+    awayScore: Number(r.away_score),
+  }));
+}
+
+const abbrOf = (teamId: number) => getTeam(teamId)?.abbr ?? "";
+
 /** A games row's projected score (null when none was published). */
 function scoreOf(row: GameRow): ProjectedScore | null {
   return toProjectedScore({
@@ -255,8 +277,19 @@ async function playersFor(db: Db, rowsIn: GameRow[]): Promise<Map<string, GamePl
   return out;
 }
 
-function toSlateGame(row: GameRow, past: PastGame[], day: string, players: GamePlayers = NO_PLAYERS): SlateGame {
+function toSlateGame(
+  row: GameRow,
+  past: PastGame[],
+  day: string,
+  players: GamePlayers = NO_PLAYERS,
+  finished: readonly SeriesGame[] = [],
+): SlateGame {
   const iso = (d: Date | string | null) => (d ? new Date(d).toISOString() : null);
+  const series = seriesContext(
+    { gameId: row.gameId, homeTeamId: Number(row.homeTeamId), awayTeamId: Number(row.awayTeamId) },
+    finished,
+    abbrOf,
+  );
   return {
     gameId: row.gameId,
     gameDate: String(row.gameDate),
@@ -269,8 +302,10 @@ function toSlateGame(row: GameRow, past: PastGame[], day: string, players: GameP
     homeScore: row.homeScore,
     awayScore: row.awayScore,
     isNeutral: row.isNeutral,
+    // Postseason games are labelled from their id and series (past ones have no schedule label).
     // The schedule carries sponsor names ("Emirates NBA Cup"); show the event name only.
-    gameLabel: row.gameLabel?.replace(/^Emirates\s+/, "") || null,
+    gameLabel: series?.label ?? (row.gameLabel?.replace(/^Emirates\s+/, "") || null),
+    series,
     prediction:
       row.homeWinProb === null || row.homeWinProb === undefined
         ? null
@@ -293,8 +328,12 @@ async function withRecords(
   day: string,
 ): Promise<{ games: SlateGame[]; details: Record<string, GameExtras> }> {
   // Records and stats are as of the games' day (games before it only).
-  const [past, players] = await Promise.all([pastGames(db, day), playersFor(db, rowsIn)]);
-  const games = rowsIn.map((r) => toSlateGame(r, past, day, players.get(r.gameId)));
+  const ids = rowsIn.map((r) => r.gameId);
+  const [past, players, finished] = await Promise.all([pastGames(db, day), playersFor(db, rowsIn), seriesGamesFor(db, ids)]);
+  // An "if necessary" game whose series is already over isn't played: leave it out.
+  const games = rowsIn
+    .map((r) => toSlateGame(r, past, day, players.get(r.gameId), finished))
+    .filter((g) => !(g.series?.decided && g.status === "scheduled"));
   const advanced = await advancedFor(db, games, day);
   // Each game's last 10s, season series and advanced stats, for the results screen's breakdown.
   const details = Object.fromEntries(
@@ -348,8 +387,8 @@ export async function fetchGameDetail(db: Db, gameId: string): Promise<GameDetai
   const [row] = await selectGames(db).where(eq(games.gameId, gameId)).limit(1);
   if (!row) return null;
   const day = String(row.gameDate);
-  const [past, players] = await Promise.all([pastGames(db, day), playersFor(db, [row])]);
-  const game = toSlateGame(row, past, day, players.get(gameId));
+  const [past, players, finished] = await Promise.all([pastGames(db, day), playersFor(db, [row]), seriesGamesFor(db, [gameId])]);
+  const game = toSlateGame(row, past, day, players.get(gameId), finished);
   const advanced = (await advancedFor(db, [game], day)).get(gameId) ?? null;
   return {
     game,
@@ -378,10 +417,11 @@ export interface SeasonGrades {
 }
 
 /**
- * Every graded game (finished, regular season, pregame prediction; live beats backfill), grouped
- * by season, newest season first. Uncached.
+ * Every graded game (finished, pregame prediction; live beats backfill), grouped by season, newest
+ * season first: regular-season games, or with ``postseason`` the play-in and playoffs. Uncached.
  */
-export async function fetchGradedSeasons(db: Db): Promise<SeasonGrades[]> {
+export async function fetchGradedSeasons(db: Db, postseason = false): Promise<SeasonGrades[]> {
+  const types = postseason ? sql`('playin', 'playoffs')` : sql`('regular')`;
   const result = await db.execute(sql`
     select g.season, g.game_id, g.game_date::text as game_date, h.abbr as home_abbr, a.abbr as away_abbr,
            g.home_score, g.away_score, p.home_win_prob, p.elo_home_win_prob, p.source,
@@ -392,7 +432,7 @@ export async function fetchGradedSeasons(db: Db): Promise<SeasonGrades[]> {
       left join current_score_predictions s on s.game_id = g.game_id
       join teams h on h.team_id = g.home_team_id
       join teams a on a.team_id = g.away_team_id
-     where g.status = 'final' and g.season_type = 'regular'
+     where g.status = 'final' and g.season_type in ${types}
        and g.home_score is not null and g.away_score is not null
      order by g.game_date, g.tipoff_utc, g.game_id`);
   const bySeason = new Map<string, GradedGame[]>();
@@ -421,11 +461,11 @@ export async function fetchGradedSeasons(db: Db): Promise<SeasonGrades[]> {
 }
 
 /** Cached graded games (results and predictions change a few times a day). */
-export async function getGradedSeasons(): Promise<SeasonGrades[]> {
+export async function getGradedSeasons(postseason = false): Promise<SeasonGrades[]> {
   "use cache";
   cacheLife("hours");
   const { getDb } = await import("./client");
-  return fetchGradedSeasons(getDb());
+  return fetchGradedSeasons(getDb(), postseason);
 }
 
 /** One season_odds row (joined with teams) as the page's type. */
@@ -474,11 +514,16 @@ export async function fetchSeasonOdds(db: Db): Promise<SeasonOddsReport | null> 
   const select = (day: string) =>
     db.execute(sql`select o.*, t.abbr, t.city, t.name, t.conference from season_odds o
       join teams t on t.team_id = o.team_id where o.season = ${season} and o.as_of = ${day}`);
-  const [now, before, hist] = await Promise.all([
+  const [now, before, hist, post] = await Promise.all([
     select(asOf),
     prior ? select(String(prior)) : Promise.resolve(null),
     db.execute(sql`select as_of::text as as_of, team_id, playoff_prob, title_prob from season_odds
       where season = ${season} order by as_of`),
+    db.execute(sql`select game_id, game_date::text as game_date, status, home_team_id, away_team_id,
+        home_score, away_score from games
+      where season = ${season} and season_type in ('playin', 'playoffs')
+        and home_team_id is not null and away_team_id is not null
+      order by game_id`),
   ]);
   const teams = rows<Record<string, unknown>>(now).map(toTeamOdds);
   const first = rows<Record<string, unknown>>(now)[0];
@@ -497,6 +542,15 @@ export async function fetchSeasonOdds(db: Db): Promise<SeasonOddsReport | null> 
       teamId: n(r.team_id),
       playoffProb: n(r.playoff_prob),
       titleProb: n(r.title_prob),
+    })),
+    postseason: rows<Record<string, unknown>>(post).map((r) => ({
+      gameId: String(r.game_id),
+      gameDate: String(r.game_date),
+      status: String(r.status),
+      homeTeamId: n(r.home_team_id),
+      awayTeamId: n(r.away_team_id),
+      homeScore: r.home_score === null ? null : n(r.home_score),
+      awayScore: r.away_score === null ? null : n(r.away_score),
     })),
   };
 }
@@ -556,6 +610,14 @@ export async function fetchTeamPage(db: Db, abbr: string, today: string): Promis
     };
   });
   const league = leagueAdvanced(totals);
+  const finished = await seriesGamesFor(db, teamGames.map((g) => g.gameId));
+  for (const g of teamGames) {
+    const home = g.atHome ? t.team_id : g.opponentId;
+    const away = g.atHome ? g.opponentId : t.team_id;
+    const ctx = seriesContext({ gameId: g.gameId, homeTeamId: home, awayTeamId: away }, finished, abbrOf);
+    g.stage = ctx?.label ?? null;
+    g.decided = !!ctx?.decided && g.status === "scheduled";
+  }
   return {
     team: { teamId: t.team_id, abbr: t.abbr, city: t.city, name: t.name, conference: t.conference, division: t.division },
     season,
@@ -568,7 +630,7 @@ export async function fetchTeamPage(db: Db, abbr: string, today: string): Promis
       titleProb: n(r.title_prob),
     })),
     ratings,
-    games: teamGames,
+    games: teamGames.filter((g) => !g.decided),
     advanced: league.get(t.team_id) ?? null,
     leagueAverage: leagueAverage(league.values()),
   };

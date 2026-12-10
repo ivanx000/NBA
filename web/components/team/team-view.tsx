@@ -39,6 +39,7 @@ function Opponent({ g }: { g: TeamGame }) {
       <Link href={teamPath(opp.abbr)} className="team-link">
         {opp.abbr}
       </Link>
+      {g.stage && <span className="team-stage">{g.stage}</span>}
     </>
   );
 }
@@ -225,8 +226,9 @@ function ModelOnTeam({ data, name }: { data: TeamPageData; name: string }) {
         </table>
       </div>
       <p className="team-muted team-small">
-        Pregame picks only. Graded on regular-season games, like <Link href="/performance">the report card</Link>; games
-        before the model went live are walk-forward backtests.
+        Pregame picks only. The record above counts regular-season games, like <Link href="/performance">the report
+        card</Link>; play-in and playoff picks are graded in its Playoffs view. Games before the model went live are
+        walk-forward backtests.
       </p>
     </>
   );
@@ -243,6 +245,7 @@ function ComingUp({ data }: { data: TeamPageData }) {
             <span className="tabular team-muted">{shortDate(g.gameDate)}</span>
             <span>
               {g.atHome ? "vs" : "@"} {requireTeam(g.opponentId).name}
+              {g.stage && <span className="team-stage">{g.stage}</span>}
             </span>
             <span className="tabular team-muted">{tipoffET(g.tipoffUtc) ?? "Time TBD"}</span>
             <span className="tabular team-muted team-wide team-next__score">
