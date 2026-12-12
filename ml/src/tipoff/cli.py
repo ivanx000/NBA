@@ -947,7 +947,7 @@ def daily(
                      snapshot=Snapshot.am, injury=True)  # fmt: skip
     if cloud and staged:
         _push_injuries(engine)
-    publish(date_=day.isoformat(), target=target)
+    _publish_if_predicted(day, target)
     # Player steps come after the game predictions are out, and never stop the job.
     try:
         results(target=target)
@@ -1005,7 +1005,19 @@ def _refresh(day: date, target: DbTarget, engine, cloud: bool) -> None:
         return
     if cloud:
         _push_injuries(engine)
+    _publish_if_predicted(day, target)
+
+
+def _publish_if_predicted(day: date, target: DbTarget) -> bool:
+    """Publish the day's predictions if `predict` wrote any. A day with no games to predict
+    (none scheduled, or all started) writes no file: that's nothing to publish, not an error."""
+    from tipoff.config import PREDICTIONS_DIR
+
+    if not (PREDICTIONS_DIR / "live" / f"{day.isoformat()}.parquet").exists():
+        typer.echo(f"publish: no predictions for {day}; nothing to publish")
+        return False
     publish(date_=day.isoformat(), target=target)
+    return True
 
 
 def _cloud_update(engine) -> None:

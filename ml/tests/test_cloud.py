@@ -102,6 +102,32 @@ def test_refresh_waits_for_the_evening_snapshot(monkeypatch, capsys):
     assert injury_report.SNAPSHOTS["pm"].hour == 17
 
 
+def test_refresh_on_a_day_without_games_publishes_nothing(monkeypatch, tmp_path, capsys):
+    """The evening report can arrive on a day with no games (2026-12-11): predict writes no file,
+    and the refresh ends cleanly instead of failing in publish."""
+    from datetime import date, datetime
+
+    from tipoff import config
+
+    class Evening(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 12, 11, 18, 0, tzinfo=tz)
+
+    pushed = []
+    monkeypatch.setattr("datetime.datetime", Evening)
+    monkeypatch.setattr(config, "STAGED_DIR", tmp_path / "staged")
+    monkeypatch.setattr(config, "PREDICTIONS_DIR", tmp_path / "predictions")
+    monkeypatch.setattr(cli, "_cloud_update", lambda engine: None)
+    monkeypatch.setattr(cli, "sync", lambda target: None)
+    monkeypatch.setattr(cli, "predict", lambda **kwargs: True)  # report staged, no games
+    monkeypatch.setattr(cli, "_push_injuries", lambda engine: pushed.append(True))
+    monkeypatch.setattr(cli, "publish", lambda **kwargs: (_ for _ in ()).throw(AssertionError))
+    cli._refresh(date(2026, 12, 11), cli.DbTarget.dev, None, cloud=True)
+    assert pushed == [True]
+    assert "nothing to publish" in capsys.readouterr().out
+
+
 def test_season_odds_never_touch_stats_nba():
     """`daily --cloud` runs the season simulator: staged data, cdn schedule and Postgres only."""
     import inspect
