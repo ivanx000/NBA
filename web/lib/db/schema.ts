@@ -60,7 +60,7 @@ export const games = pgTable(
 
 export const modelVersions = pgTable("model_versions", {
   modelVersion: text("model_version").primaryKey(), // e.g. game-v1
-  kind: text("kind").notNull(), // game | player | score
+  kind: text("kind").notNull(), // game | player | score | live
   trainedAt: timestamp("trained_at", { withTimezone: true }).notNull(),
   trainWindow: text("train_window"),
   metrics: jsonb("metrics"),
@@ -174,6 +174,38 @@ export const scorePredictions = pgTable(
     primaryKey({ columns: [t.gameId, t.modelVersion] }),
     check("score_predictions_source_check", sql`${t.source} in ('live', 'backfill')`),
   ],
+);
+
+/**
+ * Live win probability (Phase 20): one row per game, rewritten by the game-night job about every
+ * 30 seconds while the game is on (`tipoff live`), and by `tipoff backfill --what live` for finished
+ * games. `points` is the chart: [[elapsed seconds, home win chance, home score, away score], ...]
+ * in play order, starting at tip-off with the pregame pick. A final game's last point is its result.
+ */
+export const winProbability = pgTable(
+  "win_probability",
+  {
+    gameId: text("game_id")
+      .primaryKey()
+      .references(() => games.gameId),
+    modelVersion: text("model_version")
+      .notNull()
+      .references(() => modelVersions.modelVersion),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull(),
+    /** The latest state: period (5+ = overtime), seconds left in it, score, home win chance. */
+    period: integer("period").notNull(),
+    clock: real("clock").notNull(),
+    homeScore: integer("home_score").notNull(),
+    awayScore: integer("away_score").notNull(),
+    homeWinProb: real("home_win_prob").notNull(),
+    /** The pregame chance the chart starts from. */
+    pregameProb: real("pregame_prob").notNull(),
+    isFinal: boolean("is_final").notNull().default(false),
+    points: jsonb("points").notNull(),
+    /** live = written during the game; backfill = computed afterwards from its play-by-play. */
+    source: text("source", { enum: PREDICTION_SOURCES }).notNull().default("live"),
+  },
+  (t) => [check("win_probability_source_check", sql`${t.source} in ('live', 'backfill')`)],
 );
 
 /** Latest pregame prediction per game; live predictions win over backfilled ones. */

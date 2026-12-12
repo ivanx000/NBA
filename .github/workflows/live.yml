@@ -1,0 +1,51 @@
+name: live
+
+# Game nights: live win probability for today's games (Phase 20). `tipoff live` updates every
+# game in progress about every 30 seconds from cdn.nba.com's scoreboard and play-by-play, writes
+# win_probability (and live status and scores on games), and exits once the day's games are over.
+# Never calls stats.nba.com. Started by Vercel Schedules (web/vercel.json: live-noon 11:40 ET,
+# live-evening 18:30 ET) because GitHub starts scheduled runs late; the cron below is a backstop.
+# A run that reaches its time limit with games still on starts the next one itself.
+on:
+  schedule:
+    - cron: "45 23 * * *" # ~18:45 ET (EST) / 19:45 ET (EDT), backstop
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write # to start the next run on handoff
+
+concurrency:
+  group: live
+  cancel-in-progress: false
+
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    env:
+      DATABASE_URL_PROD: ${{ secrets.DATABASE_URL }}
+    defaults:
+      run:
+        working-directory: ml
+    steps:
+      - uses: actions/checkout@v7
+      - name: Skip until the DATABASE_URL secret exists
+        id: gate
+        run: if [ -z "$DATABASE_URL_PROD" ]; then echo "skip=true" >> "$GITHUB_OUTPUT"; echo "::warning::DATABASE_URL secret not set; skipping"; fi
+      - uses: astral-sh/setup-uv@v10.3.3
+        if: steps.gate.outputs.skip != 'true'
+        with:
+          enable-cache: true
+          cache-dependency-glob: ml/uv.lock
+      - if: steps.gate.outputs.skip != 'true'
+        run: uv sync --locked
+      - name: Live win probability
+        id: live
+        if: steps.gate.outputs.skip != 'true'
+        run: uv run tipoff live --target prod --budget-minutes 340
+      - name: Hand off to a fresh run
+        if: steps.live.outputs.handoff == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run live.yml --ref main --repo "${{ github.repository }}"

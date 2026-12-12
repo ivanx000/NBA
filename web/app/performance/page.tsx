@@ -4,7 +4,7 @@ import { Suspense } from "react";
 
 import { PerformanceView } from "@/components/performance/performance-view";
 import { PerformanceSkeleton } from "@/components/skeleton";
-import { getGradedSeasons } from "@/lib/db/queries";
+import { getGradedSeasons, getLiveGrades } from "@/lib/db/queries";
 import { seasonSummary } from "@/lib/performance";
 import { pageMeta } from "@/lib/site";
 
@@ -20,7 +20,8 @@ async function Report() {
   await connection();
   const [seasons, playoffs] = await Promise.all([getGradedSeasons(), getGradedSeasons(true)]);
   const summarize = (list: typeof seasons) => list.slice(0, 2).map((s) => seasonSummary(s.season, s.games));
-  return <PerformanceView seasons={summarize(seasons)} playoffs={summarize(playoffs)} />;
+  const live = seasons[0] ? await getLiveGrades(seasons[0].season) : null;
+  return <PerformanceView seasons={summarize(seasons)} playoffs={summarize(playoffs)} live={live} />;
 }
 
 export default function Page() {

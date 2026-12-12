@@ -11,7 +11,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { teams } from "@/lib/teams";
 
-import { fetchGameDetail, fetchGradedSeasons, fetchSlate } from "./queries";
+import { fetchGameDetail, fetchGradedSeasons, fetchLiveChances, fetchLiveGrades, fetchSlate, fetchWinProbability } from "./queries";
 import * as schema from "./schema";
 
 const URL =
@@ -200,3 +200,42 @@ describe("projected scores", () => {
   });
 });
 
+
+describe("live win probability", () => {
+  it("reads one chart, the cards' latest chances and the season's grades", async () => {
+    if (!available) return;
+    const db = drizzle(pool, { schema });
+    await pool.query("insert into model_versions values ('live-v1','live',now(),null,null,null)");
+    const chart = (id: string, points: number[][], final: boolean, hs: number, as: number) =>
+      pool.query(
+        `insert into win_probability values ($1,'live-v1',now(),4,0,$2,$3,$4,0.6,$5,$6,'live')`,
+        [id, hs, as, points[points.length - 1][1], final, JSON.stringify(points)],
+      );
+    // Game 1: BOS (home) won 110-100; at halftime the chance was 0.7. Game 2: NYK (home) lost.
+    await chart("0022600001", [[0, 0.6, 0, 0], [700, 0.55, 20, 18], [1440, 0.7, 60, 50], [2880, 1, 110, 100]], true, 110, 100);
+    await chart("0022600002", [[0, 0.45, 0, 0], [1500, 0.6, 55, 50], [2880, 0, 99, 101]], true, 99, 101);
+    try {
+      const one = await fetchWinProbability(db, "0022600001");
+      expect(one).toMatchObject({ isFinal: true, homeWinProb: 1, pregameProb: 0.6, source: "live" });
+      expect(one?.points[2]).toEqual([1440, 0.7, 60, 50]);
+      expect(await fetchWinProbability(db, "0022600003")).toBeNull();
+      const cards = await fetchLiveChances(db, ["0022600001", "0022600003"]);
+      expect(cards.map((c) => c.gameId)).toEqual(["0022600001"]);
+
+      const grades = await fetchLiveGrades(db, "2026-27");
+      expect(grades?.n).toBe(2);
+      const tip = grades!.moments[0];
+      expect(tip.label).toBe("Tip-off");
+      expect(tip.right).toBe(1); // 0.6 for BOS (won), 0.45 for NYK (lost)
+      const half = grades!.moments.find((m) => m.label === "Halftime")!;
+      // At 1440 s: game 1 is at 0.7 (BOS won); game 2's last point by then is 0.45 (NYK lost).
+      expect(half.right).toBe(1);
+      expect(half.logLoss).toBeCloseTo((-Math.log(0.7) - Math.log(0.55)) / 2, 6);
+      const late = grades!.moments.find((m) => m.label === "2 minutes left")!;
+      expect(late.right).toBe(0.5); // game 2 at 0.6 for NYK, who lost; never the final result
+      expect(await fetchLiveGrades(db, "2025-26")).toBeNull();
+    } finally {
+      await pool.query("delete from win_probability");
+    }
+  });
+});

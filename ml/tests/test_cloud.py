@@ -69,6 +69,21 @@ def test_injury_report_path_never_touches_stats_nba():
     assert injury_report.BASE_URL.startswith("https://ak-static.cms.nba.com/")
 
 
+def test_live_job_uses_only_cdn_live_json():
+    """The game-night job (`tipoff live`, GitHub Actions) and the play-by-play staging read
+    cdn.nba.com's live JSON only, never stats.nba.com."""
+    import inspect
+
+    from tipoff.ingest import pbp
+    from tipoff.models import live as model
+    from tipoff.predict import live
+
+    for module in (live, model, pbp):
+        src = inspect.getsource(module)
+        assert "nba_stats" not in src and "stats.nba.com" not in src, module.__name__
+    assert pbp.PBP_URL.startswith("https://cdn.nba.com/static/json/liveData/")
+
+
 def test_refresh_waits_for_the_evening_snapshot(monkeypatch, capsys):
     from datetime import date, datetime
 

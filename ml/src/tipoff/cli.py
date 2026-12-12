@@ -40,6 +40,7 @@ class Source(StrEnum):
     stats = "stats"
     cdn = "cdn"
     injury = "injury"
+    pbp = "pbp"
     all = "all"
 
 
@@ -52,7 +53,8 @@ def ingest(
         Source,
         typer.Option(
             help="stats = stats.nba.com (local only); cdn = cdn.nba.com; injury = the official "
-            "injury report PDFs (morning and evening snapshots since 2019-20)."
+            "injury report PDFs (morning and evening snapshots since 2019-20); pbp = cdn.nba.com "
+            "play-by-play for staged finished games since 2019-20 (not part of all)."
         ),
     ] = Source.all,
     force: Annotated[bool, typer.Option(help="Re-fetch even if cached.")] = False,
@@ -104,6 +106,20 @@ def ingest(
         res = ingest_staged(STAGED_DIR, progress=verbose)
         typer.echo(f"injury: {res['snapshots']} snapshots staged ({res['with_report']} with a "
                    f"report, {res['rows']} rows)")  # fmt: skip
+
+    if source is Source.pbp:
+        import pandas as pd
+
+        from tipoff.config import STAGED_DIR
+        from tipoff.ingest.pbp import pbp_games, stage_pbp
+
+        games = pbp_games(pd.read_parquet(STAGED_DIR / "games.parquet"))
+        games = games[games["season"].isin(season_list)]
+        if dry_run:
+            typer.echo(f"pbp: {len(games)} games in range")
+            return
+        res = stage_pbp(games, progress=verbose)
+        typer.echo("pbp: " + ", ".join(f"{n} {k}" for k, n in res.items()))
 
 
 @app.command()
@@ -164,6 +180,8 @@ class ModelSet(StrEnum):
     player_champion = "player-champion"
     score = "score"
     score_champion = "score-champion"
+    live = "live"
+    live_champion = "live-champion"
 
 
 @app.command()
@@ -185,8 +203,30 @@ def train(
     `--only score` picks the projected-score models (margin and total) on rolling validation
     (ml/config/score_model.json, ml/reports/score_selection_validation.md);
     `--only score-champion` fits them on everything and registers tipoff-score@champion.
+
+    `--only live` picks the live win-probability model on 2024-25 play-by-play
+    (ml/config/live_model.json, ml/reports/live_selection_validation.md);
+    `--only live-champion` fits it on 2019-20..2025-26 and registers tipoff-live@champion.
     """
     from tipoff.evaluate.metrics import to_markdown
+
+    if only is ModelSet.live:
+        from tipoff.models.train_live import select as select_live
+
+        out = select_live(log_to_mlflow=mlflow_log)
+        typer.echo(
+            f"live: champion {out['champion']}; valid log loss "
+            + ", ".join(f"{k} {v['log_loss']}" for k, v in out["valid"].items())
+        )
+        typer.echo(f"report: {out['report']}")
+        return
+    if only is ModelSet.live_champion:
+        from tipoff.models.train_live import train_live_champion
+
+        info = train_live_champion()
+        typer.echo(f"registered tipoff-live v{info['version']} @champion "
+                   f"({info['model'].kind}, {info['train_window']})")  # fmt: skip
+        return
 
     if only is ModelSet.score_champion:
         from tipoff.models.train_score import train_score_champion
@@ -257,10 +297,29 @@ def evaluate(
     postseason: Annotated[
         bool, typer.Option("--postseason", help="The win model on past postseasons (Phase 19).")
     ] = False,
+    live: Annotated[
+        bool, typer.Option("--live", help="The live win-probability model (Phase 20).")
+    ] = False,
 ) -> None:
     """Final evaluation on the test season (once) and the monthly walk-forward backtest."""
     from tipoff.evaluate.metrics import to_markdown
     from tipoff.models.final import TestAlreadyRunError, final_test, walk_forward
+
+    if live:
+        if not test:
+            raise typer.BadParameter("the live model is validated by `tipoff train --only live`",
+                                     param_hint="--live")  # fmt: skip
+        from tipoff.models.train_live import final_test as live_test
+
+        try:
+            res = live_test(force=force_retest)
+        except TestAlreadyRunError as e:
+            raise typer.BadParameter(str(e), param_hint="--test") from e
+        typer.echo(
+            f"live test {res['test_season']}: {res['n_games']} games; log loss "
+            + ", ".join(f"{k} {v['log_loss']}" for k, v in res["overall"].items())
+        )
+        return
 
     if postseason and player:
         if test:
@@ -541,6 +600,7 @@ class BackfillWhat(StrEnum):
     players = "players"
     odds = "odds"
     scores = "scores"
+    live = "live"
 
 
 @app.command()
@@ -556,6 +616,45 @@ def backfill(
     from tipoff.db import get_engine
 
     engine = get_engine(target.value)
+    if what is BackfillWhat.live:
+        import pandas as pd
+
+        from tipoff.config import STAGED_DIR
+        from tipoff.ingest.pbp import load_pbp
+        from tipoff.models.live import LIVE_TEST_SEASON, LIVE_TRAIN_SEASONS, LIVE_VALID_SEASON
+        from tipoff.models.train_live import fit_through, load_live_champion
+        from tipoff.predict.live import backfill_charts, pregame_picks, write_charts
+
+        games = pd.read_parquet(STAGED_DIR / "games.parquet")
+        results = dict(zip(games["game_id"], games["home_win"].astype(bool), strict=True))
+        champion = load_live_champion()
+        # No chart from a model that saw its game: the test season's from the fit before it.
+        before_test = None
+        total = 0
+        for season in (seasons or f"{LIVE_TEST_SEASON},{CURRENT_SEASON}").split(","):
+            if season == LIVE_TEST_SEASON:
+                before_test = before_test or fit_through(
+                    [*LIVE_TRAIN_SEASONS, LIVE_VALID_SEASON], champion.version + "-wf"
+                )
+                model = before_test
+            elif season > LIVE_TEST_SEASON:
+                model = champion
+            else:
+                raise typer.BadParameter(f"{season} is in the live model's training data",
+                                         param_hint="--seasons")  # fmt: skip
+            rows = load_pbp([season])
+            picks = pregame_picks(engine, rows["game_id"].unique().tolist())
+            charts = backfill_charts(rows, picks, results, model)
+            ids = list(charts)
+            for i in range(0, len(ids), 200):
+                total += write_charts(engine, {g: charts[g] for g in ids[i:i + 200]}, model,
+                                      "backfill")  # fmt: skip
+            typer.echo(
+                f"backfill: {len(charts)} {season} charts ({model.version}); "
+                f"{rows['game_id'].nunique() - len(charts)} without a published pick"
+            )
+        typer.echo(f"backfill: {total} win-probability charts written to {target.value}")
+        return
     if what is BackfillWhat.odds:
         from tipoff.db import today_et
         from tipoff.publish.odds import load_inputs, publish_odds, season_days, simulate_day
@@ -720,6 +819,43 @@ def results(target: TargetOpt = DbTarget.dev) -> None:
                        pd.read_parquet(STAGED_DIR / "player_games.parquet"),
                        pd.read_parquet(STAGED_DIR / "games.parquet"))  # fmt: skip
     typer.echo(f"results: {n} projected lines filled in ({target.value})")
+
+
+@app.command()
+def live(
+    target: TargetOpt = DbTarget.dev,
+    interval: Annotated[float, typer.Option(help="Seconds between updates.")] = 30.0,
+    budget_minutes: Annotated[
+        int, typer.Option(help="Stop after this long (GitHub caps a job at 6 hours).")
+    ] = 340,
+    verbose: Annotated[bool, typer.Option("--verbose", "-v")] = False,
+) -> None:
+    """The game-night job: live win probability for today's games until they're all final.
+
+    Reads cdn.nba.com's scoreboard and play-by-play only (safe in CI). Uses the live champion
+    from pipeline_state (`tipoff state push --what live-champion`). When time runs out with games
+    still on, writes `handoff=true` to $GITHUB_OUTPUT so the workflow starts a fresh run.
+    """
+    import os
+    from datetime import timedelta
+
+    from tipoff.db import get_engine
+    from tipoff.predict.live import run_live
+    from tipoff.state import pull_live_champion
+
+    logging.basicConfig(level=logging.INFO if verbose else logging.WARNING,
+                        format="%(asctime)s %(levelname)s %(name)s: %(message)s")  # fmt: skip
+    engine = get_engine(target.value)
+    model, info = pull_live_champion(engine)
+    run = run_live(engine, model, interval=interval, budget=timedelta(minutes=budget_minutes))
+    typer.echo(f"live ({info.get('model_version')}): {run.loops} updates, {run.written} rows, "
+               f"{len(run.finished)} games finished"
+               + (f", no pregame pick for {sorted(run.skipped)}" if run.skipped else "")
+               + (", handing off" if run.handoff else ""))  # fmt: skip
+    out = os.environ.get("GITHUB_OUTPUT")
+    if out:
+        with open(out, "a") as f:
+            f.write(f"handoff={'true' if run.handoff else 'false'}\n")
 
 
 @app.command()
@@ -945,6 +1081,7 @@ class StateWhat(StrEnum):
     champion = "champion"
     player_champion = "player-champion"
     score_champion = "score-champion"
+    live_champion = "live-champion"
     all = "all"
 
 
@@ -990,6 +1127,22 @@ def state_push(
         digest = push_score_champion(engine, model, sinfo)
         typer.echo(f"state: score champion {sinfo['model_version']} pushed ({digest[:12]}) "
                    f"to {target.value}")  # fmt: skip
+    if what in (StateWhat.live_champion, StateWhat.all):
+        from tipoff.models.train_live import load_live_champion
+        from tipoff.state import push_live_champion
+
+        try:
+            model = load_live_champion()
+        except Exception as e:
+            if what is StateWhat.live_champion:
+                raise
+            typer.echo(f"state: no live champion registered ({type(e).__name__}); skipped")
+        else:
+            info = {"model_version": model.version, "kind": model.kind,
+                    "train_window": getattr(model, "train_window", None)}  # fmt: skip
+            digest = push_live_champion(engine, model, info)
+            typer.echo(f"state: live champion {model.version} pushed ({digest[:12]}) "
+                       f"to {target.value}")  # fmt: skip
 
 
 @state_app.command("pull")

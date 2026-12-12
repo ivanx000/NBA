@@ -16,6 +16,7 @@ import { AdvancedMatchup } from "./advanced-stats";
 import { PlayerTable } from "./player-lines";
 import { ProjectedScoreLine } from "./projected-score";
 import { TeamNumbers } from "./team-numbers";
+import { WinProbabilityChart } from "./win-probability";
 import "./game.css";
 
 const pct = (p: number) => `${Math.round(p * 100)}%`;
@@ -66,7 +67,7 @@ function TeamColumn({ team, side, form, picked }: { team: SlateTeam; side: Side;
 
 /** Everything about one game: verdict, win chances, reasons, both teams, form and the series. */
 export function GameBreakdown({ detail }: { detail: GameDetail }) {
-  const { game, form, series, advanced } = detail;
+  const { game, form, series, advanced, winProb: chart } = detail;
   const homeP = winProb(game, "home");
   const model = predictedWinner(game);
   // The teams' glow colors: bright on the dark background, and never alike.
@@ -132,6 +133,21 @@ export function GameBreakdown({ detail }: { detail: GameDetail }) {
           </>
         )}
       </section>
+
+      {(game.status === "live" || chart) && (
+        <section className="breakdown__winprob" aria-labelledby="winprob">
+          <h2 id="winprob" className="eyebrow">
+            {game.status === "live" ? "Live win probability" : "Win probability through the game"}
+          </h2>
+          <WinProbabilityChart
+            gameId={game.gameId}
+            initial={chart}
+            live={game.status === "live"}
+            home={{ abbr: game.home.abbr, name: game.home.name, color: colors.home.color }}
+            away={{ abbr: game.away.abbr, name: game.away.name, color: colors.away.color }}
+          />
+        </section>
+      )}
 
       <section className="breakdown__projected" aria-labelledby="projected">
         <h2 id="projected" className="eyebrow">

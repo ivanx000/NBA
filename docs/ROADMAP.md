@@ -440,5 +440,35 @@ Notes:
 - The 2020 Orlando bubble (2019-20 seeding games, play-in and playoffs) isn't flagged neutral in the staged data; it never was, for the regular-season rows either. Left as is.
 - Deploy order matters: prod needs migration `0007` before this code, since `sync` writes the new columns.
 
+## Phase 20: Live win probability
+Each game's chance moving with the score (the user's choices, 2026-12-11): a **game-night job** in GitHub Actions updates every game in progress about every 30 seconds and writes the chance to Postgres; the site only reads it (it never runs the model). The game page shows the live chance and a **win-probability chart**; home page game cards show the current chance next to the live score. **Finished games keep their full chart**, this season and 2025-26.
+
+Data: cdn.nba.com play-by-play (`liveData/playbyplay/playbyplay_{id}.json`), safe from CI. It covers 2019-20 on (2015-16..2018-19 return 403; checked 2026-12-11), about 6,000 regular-season games through 2023-24, so the in-game model trains on 2019-20..2023-24, validates on 2024-25 and has its one-time test on 2025-26, without touching stats.nba.com. The win model's own splits don't change.
+
+The model's inputs at each play: time left (overtime included), home margin, who has the ball, and the **pregame chance**, so a game starts at the published pick and ends at 0 or 1. For training seasons the pregame chance comes out of time (fit on earlier seasons only, as the postseason backfill does), never from a model that saw the game. Every game weighs the same, however many plays it has.
+
+Bar to beat: the pregame chance alone (it never moves), and a classic margin-and-time model with no pregame input. Reported overall and by minute of the game (the start is the pregame pick, so the gain shows late), with calibration.
+
+- [x] Data: `tipoff ingest --source pbp` fetches and caches play-by-play for 2019-20 on (rate-limited, never re-fetched) and stages one row per play (game, play number, period, time left, scores, possession); finished games of this season too. Leakage test: a row's inputs use only plays up to it
+- [x] Out-of-time pregame chances for 2019-20..2025-26 (one walk-forward fit per season) as the prior
+- [x] Model: logistic with time-scaled terms (margin / √time left, prior × time share) against LightGBM with the margin as a monotone input; picked on 2024-25 by log loss, next to both baselines, logged to MLflow; settings in `ml/config/live_model.json`
+- [x] The one-time 2025-26 test (`tipoff evaluate --test --live`); never tuned on it
+- [x] Champion `tipoff-live@champion` (fit on 2019-20..2025-26), `tipoff state push --what live-champion`
+- [x] Schema: `win_probability`, one row per game (latest period, clock, score and chance, the pregame pick, final flag, and the chart's points as JSON), so an update rewrites one row; migration `0008` (dev migrated); Python reflects it
+- [x] Game-night job: `tipoff live --target prod` loops while any of today's games is live or about to start: scoreboard, then play-by-play for live games, then new points written, plus live status and scores on `games` (so results-sync becomes the backstop); each final game's last point is its result. A Vercel Schedule starts it before the day's first tip and it hands off to a fresh run before GitHub's 6-hour limit; one run at a time; never calls stats.nba.com (the cloud-only test covers it)
+- [x] Backfill: every finished game this season and in 2025-26 (`tipoff backfill --what live`): 2025-26 from the fit on 2019-20..2024-25 (the test's), this season from the champion, so no chart comes from a model that saw its game
+- [x] Site: game page chart (pregame pick at tip, period marks, 50% line, the result at the end) and live chance, polling about every 30 seconds while the game is on (a short server cache so visitors share reads); the live chance on home page game cards; reduced motion skips the line drawing; works on phones
+- [x] `/performance` or the docs: how good the live chance is (calibration, by minute) this season
+- [x] Docs (ML_PLAN 6e, ARCHITECTURE, PRD, DESIGN, the site's /docs `live-win-probability`), mobile and reduced motion checked
+- [ ] Prod deploy: migration `0008`, push, `tipoff state push --what live-champion --target prod`, `tipoff backfill --what live --target prod`, the two Vercel Schedules live
+
+Notes:
+- Play-by-play staged: 2019-20 865 games (a quarter of that season is missing on the CDN, all 403s, re-checked), then 1,171..1,320 a season through 2025-26; 19 skipped because the feed ends before the box score's final, 2 because the response never parses. About 31 KB gzipped per game.
+- The out-of-time priors reuse the weekly walk-forward recipe (regular season) and the postseason backfill, cached in `ml/data/live/priors.parquet`. The 2025-26 regular season scores 0.586 log loss, the win model's known test, as a check.
+- Graded on each game's state at every whole minute rather than every play, so long games with many plays don't count for more.
+- Selection on 2024-25: LightGBM (15 leaves) 0.4561, logistic 0.4562, against the pregame chance 0.5952 and margin and time 0.5011. The two candidates tie in regulation; LightGBM is better in overtime. Test on 2025-26: 0.4477 against 0.5899 and 0.4893; in overtime (345 states) it trailed margin and time, 0.591 to 0.546. Not tuned on it.
+- Storing one row per game (latest state plus the chart's points as JSON, thinned to score and period changes, moves of 2 points and every 20 seconds of play) instead of one row per play: an update rewrites one row, and a game page reads one row.
+- Dev's pregame picks stop in mid-November (only the prod daily job keeps them current), so on dev 105 of this season's finished games have no chart; prod has a pick for every game.
+
 ## Later ideas
-- Live in-game win probability using play-by-play from cdn.nba.com
+- (none yet)

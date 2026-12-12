@@ -7,10 +7,13 @@
 | Schedule and final scores | cdn.nba.com (`scheduleLeagueV2.json`) | Game |
 | Live scores | cdn.nba.com (today's scoreboard) | Game |
 | Box scores for new games | cdn.nba.com | Team-game and player-game |
+| Play-by-play (live win probability) | cdn.nba.com (`playbyplay_{game}.json`), 2019-20 on | Play |
 | Arena locations (for travel) | `shared/teams.json` | Team |
 
 Seasons from **2015-16** to now. 2014-15 is loaded only to seed the first season's priors and Elo
-ratings.
+ratings. Play-by-play starts in **2019-20**, the first season cdn.nba.com has it; some 2019-20
+games are missing or cut short there and are left out (a game counts only if its play-by-play ends
+on the box score's final score).
 
 ## Caching and politeness
 

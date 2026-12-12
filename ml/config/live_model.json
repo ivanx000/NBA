@@ -1,0 +1,61 @@
+{
+  "champion": "lgbm-15",
+  "kind": "lgbm",
+  "params": {
+    "num_leaves": 15
+  },
+  "selected_on": "2024-25",
+  "trained_on": [
+    "2019-20",
+    "2020-21",
+    "2021-22",
+    "2022-23",
+    "2023-24"
+  ],
+  "valid": {
+    "prior": {
+      "log_loss": 0.59522,
+      "brier": 0.20492
+    },
+    "no_prior": {
+      "log_loss": 0.50115,
+      "brier": 0.1708
+    },
+    "logistic": {
+      "log_loss": 0.4562,
+      "brier": 0.15216
+    },
+    "lgbm-15": {
+      "log_loss": 0.45614,
+      "brier": 0.15204
+    },
+    "lgbm-63": {
+      "log_loss": 0.45634,
+      "brier": 0.1521
+    }
+  },
+  "valid_split": {
+    "prior": {
+      "regular": 0.59123,
+      "postseason": 0.64946
+    },
+    "no_prior": {
+      "regular": 0.49891,
+      "postseason": 0.5316
+    },
+    "logistic": {
+      "regular": 0.45178,
+      "postseason": 0.51622
+    },
+    "lgbm-15": {
+      "regular": 0.45187,
+      "postseason": 0.51408
+    },
+    "lgbm-63": {
+      "regular": 0.45206,
+      "postseason": 0.51453
+    }
+  },
+  "n_train_games": 5991,
+  "n_valid_games": 1315
+}

@@ -262,3 +262,8 @@
     opacity: 0;
   }
 }
+/* The live chance next to a live game's score (Phase 20). */
+.game-card__chance {
+  color: var(--text);
+  font-weight: 700;
+}

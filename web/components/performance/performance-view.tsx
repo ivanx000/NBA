@@ -22,6 +22,7 @@ import { shortDate } from "@/lib/dates";
 import { HOME_RATE, type Metrics, type PickRow, type SeasonSummary } from "@/lib/performance";
 import type { ScoreGrades } from "@/lib/score";
 
+import type { LiveGrades } from "@/lib/win-prob";
 import "./performance.css";
 
 const pct = (p: number, digits = 0) => `${(p * 100).toFixed(digits)}%`;
@@ -286,7 +287,51 @@ function PickTable({ rows }: { rows: PickRow[] }) {
  * The report card: regular season or playoffs, season toggle, headline tiles, rolling accuracy,
  * calibration, calls, picks. Postseason games are graded apart from the regular season (Phase 19).
  */
-export function PerformanceView({ seasons: regular, playoffs = [] }: { seasons: SeasonSummary[]; playoffs?: SeasonSummary[] }) {
+/** Phase 20: the live chance at fixed moments of this season's finished games. */
+function LiveChances({ grades }: { grades: LiveGrades }) {
+  return (
+    <section className="perf-live" aria-labelledby="live-chance">
+      <h2 id="live-chance" className="eyebrow">
+        Live win probability · {grades.season}
+      </h2>
+      <p className="perf-muted perf-small">
+        The chance during {grades.n.toLocaleString()} finished games, read from each game&apos;s chart at the same moments.
+        It starts at the pregame pick and sharpens as the game goes on.
+      </p>
+      <table className="perf-live__table tabular">
+        <thead>
+          <tr>
+            <th scope="col">Moment</th>
+            <th scope="col">Right</th>
+            <th scope="col">Log loss</th>
+          </tr>
+        </thead>
+        <tbody>
+          {grades.moments.map((m) => (
+            <tr key={m.label}>
+              <th scope="row">{m.label}</th>
+              <td>{pct(m.right, 1)}</td>
+              <td>{m.logLoss.toFixed(3)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="perf-muted perf-small">
+        &ldquo;Right&rdquo; means the team at 50% or more went on to win. Lower log loss is better; 0.693 is a coin flip.
+      </p>
+    </section>
+  );
+}
+
+export function PerformanceView({
+  seasons: regular,
+  playoffs = [],
+  live = null,
+}: {
+  seasons: SeasonSummary[];
+  playoffs?: SeasonSummary[];
+  live?: LiveGrades | null;
+}) {
   const [kind, setKind] = useState<Kind>("regular");
   const [index, setIndex] = useState(0);
   const reduced = useReducedMotion();
@@ -442,6 +487,8 @@ export function PerformanceView({ seasons: regular, playoffs = [] }: { seasons: 
       </div>
 
       <ProjectedScores grades={s.score} />
+
+      {live && !post && index === 0 && <LiveChances grades={live} />}
 
       <PickTable key={`${kind}-${s.season}`} rows={s.recent} />
 

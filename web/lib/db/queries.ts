@@ -13,9 +13,10 @@ import type { GameAdvanced, GameExtras, GameStatus, Slate, SlateGame, SlateTeam 
 import { leagueAverage, type RatingPoint, type TeamGame, type TeamPageData } from "@/lib/team-page";
 import { headToHead, type PastGame, type RecentGame, recentGames, seriesGames, teamStats } from "@/lib/team-stats";
 import { getTeam, requireTeam } from "@/lib/teams";
+import { GRADED_MOMENTS, type LiveChance, type LiveGrades, type WinProbability, type WinProbPoint } from "@/lib/win-prob";
 
 import type { Db } from "./client";
-import { currentGamePredictions, currentPlayerProjections, currentScorePredictions, games } from "./schema";
+import { currentGamePredictions, currentPlayerProjections, currentScorePredictions, games, winProbability } from "./schema";
 
 function rows<T>(result: unknown): T[] {
   return (Array.isArray(result) ? result : (result as { rows: T[] }).rows) as T[];
@@ -380,6 +381,8 @@ export interface GameDetail {
   form: { home: RecentGame[]; away: RecentGame[] };
   series: PastGame[];
   advanced: GameAdvanced | null;
+  /** The win-probability chart, once the game has started (Phase 20). */
+  winProb: WinProbability | null;
 }
 
 /** ``gameId``'s breakdown, or null if there's no such game. Any day (past games included). Uncached. */
@@ -389,10 +392,14 @@ export async function fetchGameDetail(db: Db, gameId: string): Promise<GameDetai
   const day = String(row.gameDate);
   const [past, players, finished] = await Promise.all([pastGames(db, day), playersFor(db, [row]), seriesGamesFor(db, [gameId])]);
   const game = toSlateGame(row, past, day, players.get(gameId), finished);
-  const advanced = (await advancedFor(db, [game], day)).get(gameId) ?? null;
+  const [advanced, winProb] = await Promise.all([
+    advancedFor(db, [game], day).then((m) => m.get(gameId) ?? null),
+    fetchWinProbability(db, gameId),
+  ]);
   return {
     game,
     advanced,
+    winProb,
     form: {
       home: recentGames(past, game.home.teamId, day),
       away: recentGames(past, game.away.teamId, day),
@@ -642,4 +649,104 @@ export async function getTeamPage(abbr: string, today: string): Promise<TeamPage
   cacheLife("hours");
   const { getDb } = await import("./client");
   return fetchTeamPage(getDb(), abbr, today);
+}
+
+type WinProbRow = typeof winProbability.$inferSelect;
+
+function toWinProbability(r: WinProbRow): WinProbability {
+  return {
+    gameId: r.gameId,
+    period: r.period,
+    clock: r.clock,
+    homeScore: r.homeScore,
+    awayScore: r.awayScore,
+    homeWinProb: r.homeWinProb,
+    pregameProb: r.pregameProb,
+    isFinal: r.isFinal,
+    points: r.points as WinProbPoint[],
+    updatedAt: r.updatedAt.toISOString(),
+    source: r.source,
+  };
+}
+
+/** One game's win-probability chart, or null before it starts (Phase 20). */
+export async function fetchWinProbability(db: Db, gameId: string): Promise<WinProbability | null> {
+  const [row] = await db.select().from(winProbability).where(eq(winProbability.gameId, gameId)).limit(1);
+  return row ? toWinProbability(row) : null;
+}
+
+/** The latest chance for each of ``ids`` that has one (the home page's cards). */
+export async function fetchLiveChances(db: Db, ids: string[]): Promise<LiveChance[]> {
+  if (!ids.length) return [];
+  return db
+    .select({
+      gameId: winProbability.gameId,
+      period: winProbability.period,
+      clock: winProbability.clock,
+      homeScore: winProbability.homeScore,
+      awayScore: winProbability.awayScore,
+      homeWinProb: winProbability.homeWinProb,
+      isFinal: winProbability.isFinal,
+    })
+    .from(winProbability)
+    .where(inArray(winProbability.gameId, ids));
+}
+
+/** The game-night job rewrites a live game's row about every 30 seconds: visitors share a
+ * 15-second cache. */
+const LIVE_CACHE = { stale: 15, revalidate: 15, expire: 60 };
+
+export async function getWinProbability(gameId: string): Promise<WinProbability | null> {
+  "use cache";
+  cacheLife(LIVE_CACHE);
+  const { getDb } = await import("./client");
+  return fetchWinProbability(getDb(), gameId);
+}
+
+export async function getLiveChances(ids: string[]): Promise<LiveChance[]> {
+  "use cache";
+  cacheLife(LIVE_CACHE);
+  const { getDb } = await import("./client");
+  return fetchLiveChances(getDb(), ids);
+}
+
+/**
+ * The live chance graded over ``season``'s finished games: at each moment in ``GRADED_MOMENTS``,
+ * the last chart point at or before it (computed in Postgres, so the page never loads whole charts).
+ */
+export async function fetchLiveGrades(db: Db, season: string): Promise<LiveGrades | null> {
+  const moments = sql.join(
+    GRADED_MOMENTS.map(([t, label], i) => sql`(${t}::float8, ${label}::text, ${i}::int)`),
+    sql`, `,
+  );
+  const result = await db.execute(sql`
+    with g as (
+      select w.points, (w.home_score > w.away_score)::int as y
+        from win_probability w join games using (game_id)
+        where w.is_final and games.season = ${season}
+    ), m(mark, label, ord) as (values ${moments}),
+    s as (
+      select m.ord, m.label, g.y,
+        (select (e.p->>1)::float8 from jsonb_array_elements(g.points) with ordinality e(p, i)
+          where (e.p->>0)::float8 <= m.mark order by e.i desc limit 1) as p
+        from g cross join m
+    ), c as (select ord, label, y, least(greatest(p, 1e-6), 1 - 1e-6) as p from s where p is not null)
+    select ord, label, count(*)::int as n,
+      avg(case when (p >= 0.5)::int = y then 1.0 else 0.0 end)::float8 as "right",
+      avg(-(y * ln(p) + (1 - y) * ln(1 - p)))::float8 as log_loss
+      from c group by ord, label order by ord`);
+  const found = rows<{ ord: number; label: string; n: number; right: number; log_loss: number }>(result);
+  if (!found.length || !found[0].n) return null;
+  return {
+    season,
+    n: Number(found[0].n),
+    moments: found.map((r) => ({ label: r.label, n: Number(r.n), right: Number(r.right), logLoss: Number(r.log_loss) })),
+  };
+}
+
+export async function getLiveGrades(season: string): Promise<LiveGrades | null> {
+  "use cache";
+  cacheLife("hours");
+  const { getDb } = await import("./client");
+  return fetchLiveGrades(getDb(), season);
 }

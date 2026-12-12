@@ -27,6 +27,10 @@ export const CRON_JOBS = {
   midday: { workflow: "daily.yml" },
   // Re-publish games that haven't started with the 17:45 ET report (needs the run after 17:45).
   refresh: { workflow: "daily.yml", inputs: { refresh: "true" } },
+  // Game nights: live win probability until the day's games are over (exits at once if none is
+  // due before its 5h40 limit; hands off to a fresh run itself when games are still on).
+  "live-noon": { workflow: "live.yml" },
+  "live-evening": { workflow: "live.yml" },
 } satisfies Record<string, CronJob>;
 
 export type CronJobName = keyof typeof CRON_JOBS;

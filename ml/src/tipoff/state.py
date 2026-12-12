@@ -5,6 +5,7 @@
 - ``champion``: the champion ``GameModel`` (joblib) plus its provenance in ``meta``
 - ``player_champion``: the champion ``PlayerModel`` (joblib) plus its provenance
 - ``score_champion``: the projected-score champion ``ScorePair`` (joblib) plus its provenance
+- ``live_champion``: the live win-probability champion ``LiveModel`` (joblib) plus its provenance
 
 GitHub Actions can't reach stats.nba.com and has no MLflow store, so it pulls these, adds new games
 from cdn.nba.com box scores, predicts, publishes, and pushes ``staged`` back.
@@ -148,4 +149,17 @@ def pull_score_champion(engine: Engine) -> tuple[Any, dict[str, Any]]:
     """The projected-score champion ScorePair and its provenance; bytes only from our own
     database."""
     data, meta = pull(engine, "score_champion")
+    return joblib.load(io.BytesIO(data)), meta
+
+
+def push_live_champion(engine: Engine, model: Any, info: dict[str, Any]) -> str:
+    buf = io.BytesIO()
+    joblib.dump(model, buf)
+    meta = json.loads(json.dumps(info, default=str))
+    return push(engine, "live_champion", buf.getvalue(), meta)
+
+
+def pull_live_champion(engine: Engine) -> tuple[Any, dict[str, Any]]:
+    """The live win-probability champion and its provenance; bytes only from our own database."""
+    data, meta = pull(engine, "live_champion")
     return joblib.load(io.BytesIO(data)), meta

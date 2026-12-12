@@ -2,12 +2,13 @@ Predictions are made every morning, published before tip-off, and graded when ga
 anyone at a keyboard.
 
 <Diagram
-  label="The daily jobs: schedule sync early morning, prediction in the morning with a midday retry, a freshness check, an evening refresh with the latest injury report, and results sync through the night."
+  label="The daily jobs: schedule sync early morning, prediction in the morning with a midday retry, a freshness check, an evening refresh with the latest injury report, the game-night job while games are on, and results sync through the night."
   chart={`flowchart LR
   A["06:07 ET<br/>schedule-sync"] --> B["09:05, 12:05<br/>daily: predict + publish"]
   B --> C["10:40<br/>freshness-check"]
   C --> E["17:50<br/daily --refresh"]
-  E --> D["18:17–02:17 hourly<br/>results-sync"]
+  E --> L["18:30 until the last game ends<br/>live: win probability"]
+  L --> D["18:17–02:17 hourly<br/>results-sync"]
   D -. "next morning" .-> A`}
 />
 
@@ -20,7 +21,8 @@ anyone at a keyboard.
 | 09:05, retried 12:05 | `daily` | Pulls the staged history and champion models, adds box scores for newly finished games, fetches the official injury report as of 9 AM, builds features, predicts today and projects its players, publishes, then fills in yesterday's real player lines and runs the [season simulator](/docs/season-odds). Stops once today is published. A missing injury report never stops it |
 | 17:50 | `daily --refresh` | Fetches the 5:45 PM injury report, re-predicts today's games and players, and re-publishes the games that haven't started. Once a day |
 | 10:40 | `freshness-check` | Fails (and emails) if any of today's games lacks a live prediction |
-| Hourly ~18:17–02:17 | `results-sync` | Live status and final scores, which grade the predictions |
+| 11:40 and 18:30 | `live` | The game-night job: about every 30 seconds while any game is on, reads today's scoreboard and each live game's play-by-play from cdn.nba.com, works out each team's [live win probability](/docs/live-win-probability) and writes it with the score. Exits once the day's games are over; a run that nears GitHub's 6-hour limit with games still on starts the next one itself |
+| Hourly ~18:17–02:17 | `results-sync` | Live status and final scores, which grade the predictions (the game-night job keeps them fresher while it runs) |
 
 GitHub runs scheduled workflows as best effort, and in this repo they started 5 to 11 hours late,
 so the site's host starts the prediction jobs instead: Vercel Schedules fire at the ET times above

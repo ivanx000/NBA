@@ -40,11 +40,12 @@
 | 09:30, retried hourly to 18:30, and at login | Local launchd agent (`ml/scripts/daily.sh`), **fallback** | `tipoff daily --target prod --if-needed` | same job using stats.nba.com; only acts if the cloud run hasn't published. **Uninstalled 2026-11-20** after six clean cloud days; `ml/scripts/install_launchd.sh` reinstalls it if the cloud job ever needs a backup |
 | 10:40 (Vercel Schedule), plus GitHub's ~10:37 | GitHub Actions, started by Vercel | `freshness-check` | syncs, then fails (GitHub emails) if any of today's games (play-in and playoffs included; not a playoff "if necessary" game whose series is already over) lacks a live prediction |
 | hourly ~18:17–02:17 | GitHub Actions | `results-sync` | same sync, plus live status/scores from today's scoreboard |
+| 11:40 and 18:30 (Vercel Schedules), plus GitHub's ~18:45 as a backstop | GitHub Actions, started by Vercel | `live` → `tipoff live --target prod` | the game-night job (Phase 20): while any of today's games is on or tips off within 20 minutes, about every 30 seconds: today's scoreboard (status and score onto `games`), then each live game's cdn.nba.com play-by-play, its chances from the live champion (`pipeline_state`, `live_champion`) starting at the published pregame pick, written to `win_probability`. A finished game gets its final row (the last point is the result). A run with no game due before its 340-minute limit exits at once; one that reaches the limit with games still on starts the next run itself (`gh workflow run`, `actions: write`). One run at a time (`concurrency: live`). Never calls stats.nba.com |
 | Mon ~07:17 | GitHub Actions | `retrain` → `tipoff retrain --target prod` | pull staged history + both champions from `pipeline_state` → refit each recipe on every completed game → weekly walk-forward over the last 4 complete weeks, compared with what was published for the same games → push a refit (`game-v4-r<date>`, `player-v2-r<date>`) only if it's no worse (log loss within 0.005; player MAE ratio within 1%) → report in the job summary; an issue when a champion is kept. Shares the daily job's concurrency group |
 
 GitHub cron runs in UTC, so Actions times drift by an hour with DST (shown for EST), and GitHub treats scheduled runs as best effort: from 2026-11-16 to 11-21 every scheduled workflow in this repo started 5–11 hours late and most hourly slots never ran, so the day's first publish landed around 4:45–6:20 PM ET. Manual (`workflow_dispatch`) runs start at once. So Vercel Schedules (`web/vercel.json`, in `America/New_York`, so no DST drift; Hobby starts each run within 15 minutes of its time) call `POST /api/cron/<job>` (`web/app/api/cron/[job]/route.ts`), which checks `Authorization: Bearer $CRON_SECRET` and asks the GitHub API to dispatch the workflow on `main` with a fine-grained token (`GITHUB_DISPATCH_TOKEN`: this repo only, Actions read and write). Both secrets live only in Vercel's environment. The workflows keep their own cron as a backstop; every job is idempotent, so a second run does nothing. The site only starts the workflows: it never runs a model or writes to the database. The daily job no longer needs the Mac: cdn.nba.com box scores carry every counting stat the features use (verified field by field against stats.nba.com), and pace and ratings come from the box-score possession formula for every season, so history and new games match. stats.nba.com is still used locally for historical ingest and rebuilds.
 
-**Pipeline state** (`pipeline_state` table, written by `tipoff state push`): `staged` = the three staged parquet tables plus the staged injury report snapshots (`injury_reports.parquet`, `injury_snapshots.parquet`) (tar.gz, ~5 MB), `champion` = the champion `GameModel` (joblib) with its provenance, `player_champion` = the champion `PlayerModel` (joblib) with its provenance. `score_champion` = the projected-score champion `ScorePair` (joblib, Phase 18) with its provenance. The cloud job reads them and pushes `staged` back after adding games; without a `player_champion` (or `score_champion`) it still publishes game predictions and skips the projections (or projected scores); a failure in either never stops the win predictions. Pulls verify a SHA-256 and only unpack the expected files (the injury tables are optional, so archives from before them still unpack). After registering a new champion locally, run `tipoff state push --what champion --target prod` (`--what player-champion` for the player model, `--what score-champion` for the score model).
+**Pipeline state** (`pipeline_state` table, written by `tipoff state push`): `staged` = the three staged parquet tables plus the staged injury report snapshots (`injury_reports.parquet`, `injury_snapshots.parquet`) (tar.gz, ~5 MB), `champion` = the champion `GameModel` (joblib) with its provenance, `player_champion` = the champion `PlayerModel` (joblib) with its provenance. `score_champion` = the projected-score champion `ScorePair` (joblib, Phase 18) with its provenance. `live_champion` = the live win-probability `LiveModel` (joblib, Phase 20), read by the game-night job. The cloud job reads them and pushes `staged` back after adding games; without a `player_champion` (or `score_champion`) it still publishes game predictions and skips the projections (or projected scores); a failure in either never stops the win predictions. Pulls verify a SHA-256 and only unpack the expected files (the injury tables are optional, so archives from before them still unpack). After registering a new champion locally, run `tipoff state push --what champion --target prod` (`--what player-champion` for the player model, `--what score-champion` for the score model, `--what live-champion` for the live model).
 
 ## 3. Repo layout
 
@@ -58,6 +59,7 @@ GitHub cron runs in UTC, so Actions times drift by an hour with DST (shown for E
 │   │   ├── seasons.py            # season strings, season types, game-id prefixes
 │   │   ├── ingest/
 │   │   │   ├── http.py           # shared rate limiter, retries, cdn headers
+│   │   │   ├── pbp.py            # cdn.nba.com play-by-play: gzipped raw cache, one staged row per game state (2019-20 on)
 │   │   │   ├── nba_stats.py      # nba_api wrappers with rate limit + disk cache + manifest
 │   │   │   ├── nba_cdn.py        # schedule/scoreboard from cdn.nba.com
 │   │   │   ├── injury_report.py  # official injury report PDFs: as-of fetch, parse, name matching
@@ -81,11 +83,13 @@ GitHub cron runs in UTC, so Actions times drift by an hour with DST (shown for E
 │   │   │   ├── train_game.py     # Optuna, out-of-time calibration, champion kind (validation only)
 │   │   │   ├── final.py          # one-time test, walk-forward, champion registration
 │   │   │   ├── players.py        # PlayerModel: minutes × per-minute rates, quantile ranges + CQR
-│   │   │   └── train_player.py   # selection on 2024-25, one-time test, tipoff-player@champion
+│   │   │   ├── train_player.py   # selection on 2024-25, one-time test, tipoff-player@champion
+│   │   │   ├── live.py           # LiveModel (live win probability): inputs, out-of-time priors, minute grid
+│   │   │   └── train_live.py     # selection on 2024-25, one-time test, tipoff-live@champion
 │   │   ├── evaluate/             # backtest, metrics, calibration, plots
-│   │   ├── predict/              # inference; explain.py turns contributions into top factors; players.py projects lines (+ backfill)
+│   │   ├── predict/              # inference; explain.py turns contributions into top factors; players.py projects lines (+ backfill); live.py is the game-night job and the chart backfill
 │   │   ├── publish/              # writes to Postgres (SQLAlchemy); players.py: projections + actual lines
-│   │   └── cli.py                # typer CLI: tipoff ingest|features|train|predict|publish|results|backfill|daily|state
+│   │   └── cli.py                # typer CLI: tipoff ingest|features|train|predict|publish|results|backfill|daily|live|state
 │   ├── tests/
 │   │   ├── test_no_leakage.py
 │   │   ├── test_features.py
@@ -117,7 +121,7 @@ GitHub cron runs in UTC, so Actions times drift by an hour with DST (shown for E
 │   └── public/models, public/textures/jerseys
 ├── assets-src/                   # raw ChatGPT/Meshy outputs (git-ignored or Git LFS)
 ├── scripts/assets/               # meshy_pipeline.py, optimize_assets.sh
-└── .github/workflows/ ci.yml, schedule-sync.yml, results-sync.yml, freshness-check.yml
+└── .github/workflows/ ci.yml, schedule-sync.yml, results-sync.yml, freshness-check.yml, live.yml
 ```
 
 ## 4. Database schema (Postgres)
@@ -263,6 +267,21 @@ create table season_odds (
   created_at timestamptz default now(),
   primary key (season, as_of, team_id)
 );
+
+-- Live win probability (migration 0008_win_probability, Phase 20): one row per game, rewritten by
+-- the game-night job (`tipoff live`) about every 30 seconds while the game is on, and by
+-- `tipoff backfill --what live` for finished games (source 'backfill', never over a live row).
+create table win_probability (
+  game_id text primary key references games,
+  model_version text not null references model_versions,   -- live-vN (live-vN-wf: fit before the season)
+  updated_at timestamptz not null,
+  period int not null, clock real not null,                  -- latest state; period 5+ = overtime
+  home_score int not null, away_score int not null,
+  home_win_prob real not null, pregame_prob real not null,
+  is_final boolean not null default false,
+  points jsonb not null,                                     -- [[elapsed s, home chance, home pts, away pts], ...]
+  source text not null default 'live' check (source in ('live', 'backfill'))
+);
 ```
 
 **Integrity rules**
@@ -279,6 +298,7 @@ Next.js 16 with **Cache Components** (`cacheComponents: true`): route-segment `r
 - `getSlate(today)` (`lib/db/queries.ts`) is a `'use cache'` function with `cacheLife('minutes')` (stale 5 min, revalidate 1 min). It wraps `fetchSlate(db, today)`, a plain function that the tests run against Postgres. It returns today's games in tip-off order and, only when today has none, the closest later day with games (`next`), with `current_game_predictions` (live beats backfill). It also loads the season's finished regular-season games before that day and works out each team's numbers (`lib/team-stats.ts`: record, home/away, last 10, streak, points for/against, margin, rest) and the season series, so the results screen needs no extra request. Advanced stats come with it (`advancedFor`): one query sums every team's box scores (and its opponents') this season before the day, one sums the projected players' (with their teams' totals in those games, for usage, and their last 5); `lib/advanced-stats.ts` turns the sums into ratings, pace, the Four Factors, league ranks, true shooting, usage and per-36. `fetchGameDetail` does the same for one game. Each game also carries its projected player lines from `current_player_projections` (one whole set per game, split by team, most projected minutes first; `lib/players.ts`) and its projected score from `current_score_predictions` (a left join; `score` is null without one; `lib/score.ts`). Past days are never returned. The team pages and `/performance` (`fetchGradedSeasons`) join the same view, and `/performance` grades it with `scoreGrades` (mean absolute errors against Elo's margin and the league scoring level, 80% range coverage).
 - `/docs/[[...slug]]` imports `web/content/docs/{slug}.mdx` (`@next/mdx`; `mdx-components.tsx` maps links and adds `<Diagram>`), prerendered for every page in `lib/docs.ts` (`DOC_SECTIONS`, the single list behind the sidebar, static params and previous/next). "On this page" comes from `docToc(slug)`, which reads the MDX source's headings (cached for good).
 - `/performance` reads `getGradedSeasons()` (cached, `cacheLife('hours')`, after `await connection()` so the page renders per request and CI builds need no database): every finished regular-season game with its `current_game_predictions` row, by season. `lib/performance.ts` turns a season into a summary (metrics vs Elo and the home-team baseline, rolling accuracy, calibration, best and worst calls, the last 150 picks) that a client component charts with Recharts.
+- Live win probability (Phase 20): `fetchGameDetail` adds the game's `win_probability` row (null before tip-off); the game page's chart (`components/game/win-probability.tsx`, a client component) asks `GET /api/win-probability/[id]` about every 30 seconds while the game is on and the tab is visible. The home page's game cards ask `GET /api/win-probability?ids=...` (up to 20 games) the same way for the latest chance. Both routes read through `'use cache'` helpers with a 15-second `cacheLife` (`getWinProbability`, `getLiveChances`), so visitors share reads; the job rewrites a live row about every 30 seconds. `lib/win-prob.ts` holds the clock labels and chart arithmetic.
 - `/odds` reads `getSeasonOdds()` (cached, `cacheLife('hours')`, after `await connection()`): the newest `season_odds` day, the day about a week earlier (the change column) and every day's playoff and title chances this season (the trend chart). `lib/odds.ts` formats and sorts; a client component draws both conference tables and the chart.
 - `/teams/[abbr]` reads `getTeamPage(abbr, today)` (cached, `cacheLife('hours')`, after `await connection()`): the team's `season_odds` days this season (rating, rank that day, odds), its games with `current_game_predictions` (graded and upcoming) and its `team_game_stats` totals. No new tables: everything comes from what the daily job already writes. `lib/team-page.ts` holds the pure helpers. The 30 pages are prerendered shells (`generateStaticParams`); `proxy.ts` sends any other casing (`/teams/LAL`) to the lowercase URL with a 308 before rendering. `/teams` reads `getSeasonOdds()`, which now carries each team's `rating`.
 - `/game/[id]` reads `getGameDetail(id)` (cached, `cacheLife('minutes')`; wraps `fetchGameDetail`): the game for any day (with its player lines and, once final, their real numbers), plus each team's last 10 results and the season series, from the same finished-games query. The page reads `params` inside `<Suspense>` (no `generateStaticParams`), and `generateMetadata` and `opengraph-image.tsx` use the same cached call.

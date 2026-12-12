@@ -32,6 +32,7 @@ export const DOC_SECTIONS: { title: string; pages: { slug: string; title: string
       { slug: "player-projections", title: "Player projections", description: "Minutes, points, rebounds and assists per player, with 80% ranges." },
       { slug: "projected-score", title: "Projected score", description: "Separate margin and total models for the final score, with 80% ranges." },
       { slug: "season-odds", title: "Season odds", description: "Simulating the rest of the season 10,000 times for playoff and title chances." },
+      { slug: "live-win-probability", title: "Live win probability", description: "Each team's chance during a game, from the score, the clock, possession and the pregame pick." },
     ],
   },
   {

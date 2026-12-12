@@ -5,6 +5,7 @@ import { type CSSProperties, useEffect, useRef, useState } from "react";
 import { tipoffET } from "@/lib/dates";
 import type { SlateGame } from "@/lib/slate";
 import { requireTeam } from "@/lib/teams";
+import { type LiveChance, POLL_MS } from "@/lib/win-prob";
 
 import { LocalTime } from "./local-time";
 import "./game-drawer.css";
@@ -15,15 +16,59 @@ const EDGE_PX = 110;
 const LEAVE_MARGIN_PX = 60;
 const CLOSE_DELAY_MS = 260;
 
-function Status({ game }: { game: SlateGame }) {
+/** The live games' latest chances, refreshed about every 30 seconds while the tab is visible. */
+function useLiveChances(games: SlateGame[]): Map<string, LiveChance> {
+  const ids = games
+    .filter((g) => g.status === "live")
+    .map((g) => g.gameId)
+    .sort()
+    .join(",");
+  const [chances, setChances] = useState<Map<string, LiveChance>>(new Map());
+  useEffect(() => {
+    if (!ids) return;
+    let stopped = false;
+    const load = async () => {
+      if (document.visibilityState !== "visible") return;
+      try {
+        const res = await fetch(`/api/win-probability?ids=${ids}`, { cache: "no-store" });
+        if (!res.ok || stopped) return;
+        const rows = (await res.json()) as LiveChance[];
+        setChances(new Map(rows.map((r) => [r.gameId, r])));
+      } catch {
+        // The next update comes in 30 seconds.
+      }
+    };
+    void load();
+    const timer = window.setInterval(load, POLL_MS);
+    document.addEventListener("visibilitychange", load);
+    return () => {
+      stopped = true;
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", load);
+    };
+  }, [ids]);
+  return chances;
+}
+
+function Status({ game, chance }: { game: SlateGame; chance?: LiveChance }) {
   if (game.status === "postponed") return <>Postponed</>;
   if (game.status === "final" || game.status === "live") {
+    const live = game.status === "live" && chance && !chance.isFinal ? chance : null;
+    const [away, home] = live ? [live.awayScore, live.homeScore] : [game.awayScore, game.homeScore];
+    const homeAhead = live ? live.homeWinProb >= 0.5 : false;
     return (
       <>
         {game.status === "live" ? "Live" : "Final"}{" "}
         <span className="tabular">
-          {game.awayScore}–{game.homeScore}
+          {away}–{home}
         </span>
+        {live && (
+          <span className="game-card__chance tabular">
+            {" · "}
+            {homeAhead ? game.home.abbr : game.away.abbr}{" "}
+            {Math.round((homeAhead ? live.homeWinProb : 1 - live.homeWinProb) * 100)}%
+          </span>
+        )}
       </>
     );
   }
@@ -32,11 +77,13 @@ function Status({ game }: { game: SlateGame }) {
 
 function GameCard({
   game,
+  chance,
   selected,
   disabled,
   onSelect,
 }: {
   game: SlateGame;
+  chance?: LiveChance;
   selected: boolean;
   disabled: boolean;
   onSelect: () => void;
@@ -54,7 +101,7 @@ function GameCard({
       onClick={onSelect}
     >
       <span className="game-card__status">
-        <Status game={game} />
+        <Status game={game} chance={chance} />
         {game.gameLabel && <span className="game-card__label"> · {game.gameLabel}</span>}
       </span>
       <span className="game-card__matchup font-display">
@@ -92,6 +139,7 @@ export function GameDrawer({
   disabled: boolean;
 }) {
   const [openState, setOpen] = useState(false);
+  const chances = useLiveChances(games);
   const panel = useRef<HTMLDivElement>(null);
   const closeTimer = useRef<number | undefined>(undefined);
 
@@ -202,6 +250,7 @@ export function GameDrawer({
             <li key={g.gameId}>
               <GameCard
                 game={g}
+                chance={chances.get(g.gameId)}
                 selected={g.gameId === selectedId}
                 disabled={disabled}
                 onSelect={() => {
