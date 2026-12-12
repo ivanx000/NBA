@@ -484,13 +484,14 @@ Why not the rule first planned (results only, z > 1.645 on 7 game days in a row)
 - [x] `tipoff monitor --target prod [--pull]`: reads the current published predictions and results for this season and last from Postgres, the players' last-10 averages from the staged box scores (the player features' own, so the player prediction check runs one day behind), prints a table per model and writes `alert` and the issue body to `$GITHUB_OUTPUT`. Tests: a noisy tie never alerts, a flat model trips the prediction check within 3 game days, the streak and the full window, player errors count once per game, reading from Postgres grades only finished games; Postgres and staged data only (the cloud-only test covers it)
 - [x] Workflow: `.github/workflows/monitor.yml`, once a day (~11:23 ET, GitHub's cron; late is fine), `issues: write`, `gh` to create, comment on or close the open `model-health` issue. Its own workflow rather than a step in `daily.yml`, which starts hourly and mostly exits early, so the issue would get repeat comments
 - [x] Docs: ML_PLAN section 7, ARCHITECTURE (the job, the layout), the pipeline docs page, CLAUDE.md commands
-- [ ] Prod deploy: push, a hand-started `monitor.yml` run against prod
+- [x] Prod deploy: push, a hand-started `monitor.yml` run against prod
 
 Notes:
 - Catching breaks (from each season's first January game, game days, across the 8 seasons): the prediction check caught a flat 50% win chance, a zero margin, a total 15 points high, player stats at half and every "wrong games" shuffle in 1–3 days, except the total put on the wrong games, which it can't see (the day's average doesn't move); the results check took 14–90 days for the game-level breaks and 3–10 for the player ones, and caught the shuffled total in 4 of 8 seasons.
 - Prediction-check limits (agreement at least / shift within / spread at least): win chance 0.47 / −0.39..+0.44 log-odds / 0.17; margin 0.40 / −2.28..+2.67 / 1.25; total (not correlated: the level is one number a day) −16.2..+10.0 / 1.77; points 0.82 / −1.89..+2.60 / 3.48; rebounds 0.85 / −0.32..+0.75 / 1.58; assists 0.86 / −0.56..+0.62 / 1.33.
 - 2025-26 (the check season): no alert from either check on any model.
 - Run against dev on 2026-12-12: all clear, every model ahead of its baseline over its latest window.
+- Deployed 2026-12-12 (CI green). A hand-started `monitor.yml` run on prod: all clear; every model ahead of its baseline over the 200 games through 2026-12-10 (win chance by 0.006 log loss a game, z −0.53; player points z −5.10), predictions in line with their baselines. No issue opened. The alert path (creating, commenting on and closing the issue) hasn't run for real yet.
 
 ## Later ideas
 - (none yet)
