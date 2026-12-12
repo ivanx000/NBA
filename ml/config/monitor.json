@@ -1,0 +1,51 @@
+{
+  "results": {
+    "window": 200,
+    "z": 3.09,
+    "days": 3
+  },
+  "predictions": {
+    "days": 3,
+    "min_games": 8,
+    "bounds": {
+      "win": {
+        "corr_min": 0.4671,
+        "shift_lo": -0.3862,
+        "shift_hi": 0.4361,
+        "spread_min": 0.1734
+      },
+      "margin": {
+        "corr_min": 0.4019,
+        "shift_lo": -2.279,
+        "shift_hi": 2.6658,
+        "spread_min": 1.2504
+      },
+      "total": {
+        "corr_min": null,
+        "shift_lo": -16.2266,
+        "shift_hi": 10.0118,
+        "spread_min": 1.7717
+      },
+      "pts": {
+        "corr_min": 0.8203,
+        "shift_lo": -1.8916,
+        "shift_hi": 2.5959,
+        "spread_min": 3.4796
+      },
+      "reb": {
+        "corr_min": 0.8492,
+        "shift_lo": -0.3216,
+        "shift_hi": 0.748,
+        "spread_min": 1.5798
+      },
+      "ast": {
+        "corr_min": 0.8594,
+        "shift_lo": -0.5619,
+        "shift_hi": 0.6222,
+        "spread_min": 1.3255
+      }
+    }
+  },
+  "checked_on": "2017-18..2024-25",
+  "report": "ml/reports/monitor_validation.md"
+}

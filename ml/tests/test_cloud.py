@@ -137,3 +137,14 @@ def test_season_odds_never_touch_stats_nba():
 
     for module in (odds, season, bracket, tiebreak, backtest):
         assert "nba_stats" not in inspect.getsource(module), module.__name__
+
+
+def test_monitor_never_touches_stats_nba():
+    """`tipoff monitor` runs in GitHub Actions: Postgres and the staged history only."""
+    import inspect
+
+    from tipoff.publish import monitor
+
+    src = inspect.getsource(monitor)
+    assert "nba_stats" not in src and "stats.nba.com" not in src
+    assert "requests" not in src and "http" not in src.lower().replace("github", "")

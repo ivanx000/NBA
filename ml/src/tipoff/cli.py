@@ -859,6 +859,67 @@ def live(
 
 
 @app.command()
+def monitor(
+    target: TargetOpt = DbTarget.dev,
+    pull: Annotated[
+        bool, typer.Option("--pull/--no-pull", help="Pull the staged history from pipeline_state.")
+    ] = False,
+    validate: Annotated[
+        bool,
+        typer.Option(
+            help="Instead: set and check the rules on 2017-18..2024-25 and write "
+            "ml/config/monitor.json and ml/reports/monitor_validation.md."
+        ),
+    ] = False,
+) -> None:
+    """Phase 21: is a published model broken, or clearly worse than its baseline?
+
+    A prediction check (the last 3 game days of predictions against the baseline) and a results
+    check (the last 200 graded games) for the win chance, the projected score and the player
+    projections. Writes `alert=true/false` and `body=<path>` (markdown for the GitHub issue) to
+    $GITHUB_OUTPUT. Postgres and the staged history only."""
+    import os
+
+    from tipoff.config import CURRENT_SEASON, DATA_DIR
+    from tipoff.publish.monitor import Settings, evaluate, read_frames, report
+
+    if validate:
+        from tipoff.models.monitor_history import check, save_settings, write_report
+
+        res = check()
+        write_report(res)
+        save_settings(res)
+        r = res["settings"].rule
+        typer.echo(f"monitor: results check {r.window} games, z > {r.z}, {r.days} game days; "
+                   "report: ml/reports/monitor_validation.md")  # fmt: skip
+        return
+    from tipoff.db import get_engine
+    from tipoff.predict.backfill import _prev
+
+    engine = get_engine(target.value)
+    if pull:
+        from tipoff.state import pull_staged
+
+        meta = pull_staged(engine)
+        typer.echo(f"state: pulled staged history through {meta.get('through')}")
+    settings = Settings.load()
+    frames = read_frames(engine, (_prev(CURRENT_SEASON), CURRENT_SEASON))
+    statuses = evaluate(frames, settings)
+    body = report(statuses, settings)
+    alert = any(s.alert for s in statuses)
+    typer.echo(body)
+    flagged = [s.monitor for s in statuses if s.alert]
+    typer.echo(f"monitor: {'ALERT: ' + ', '.join(flagged) if flagged else 'all clear'}")
+    out = os.environ.get("GITHUB_OUTPUT")
+    if out:
+        path = DATA_DIR / "monitor" / "issue.md"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(body + "\n")
+        with open(out, "a") as f:
+            f.write(f"alert={'true' if alert else 'false'}\nbody={path}\n")
+
+
+@app.command()
 def stats(
     target: TargetOpt = DbTarget.dev,
     rewrite: Annotated[

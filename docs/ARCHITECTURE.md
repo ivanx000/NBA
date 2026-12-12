@@ -40,6 +40,7 @@
 | 09:30, retried hourly to 18:30, and at login | Local launchd agent (`ml/scripts/daily.sh`), **fallback** | `tipoff daily --target prod --if-needed` | same job using stats.nba.com; only acts if the cloud run hasn't published. **Uninstalled 2026-11-20** after six clean cloud days; `ml/scripts/install_launchd.sh` reinstalls it if the cloud job ever needs a backup |
 | 10:40 (Vercel Schedule), plus GitHub's ~10:37 | GitHub Actions, started by Vercel | `freshness-check` | syncs, then fails (GitHub emails) if any of today's games (play-in and playoffs included; not a playoff "if necessary" game whose series is already over) lacks a live prediction |
 | hourly ~18:17–02:17 | GitHub Actions | `results-sync` | same sync, plus live status/scores from today's scoreboard |
+| ~11:23 (GitHub's cron, best effort) | GitHub Actions | `monitor` → `tipoff monitor --target prod --pull` | the model monitor (Phase 21): pulls the staged history (for the players' last-10 averages), then checks the win chance, projected score and player projections twice: the last 3 game days of published predictions against the baseline (agreement, shift, spread; limits from 2017-18..2024-25) and the last 200 graded games (error against the baseline, one-sided z > 3.09 on 3 game days in a row). Settings in `ml/config/monitor.json`. On an alert it opens one issue labeled `model-health`, comments once a day while it lasts and closes it when every check is back to normal (`issues: write`). Never calls stats.nba.com |
 | 11:40 and 18:30 (Vercel Schedules), plus GitHub's ~18:45 as a backstop | GitHub Actions, started by Vercel | `live` → `tipoff live --target prod` | the game-night job (Phase 20): while any of today's games is on or tips off within 20 minutes, about every 30 seconds: today's scoreboard (status and score onto `games`), then each live game's cdn.nba.com play-by-play, its chances from the live champion (`pipeline_state`, `live_champion`) starting at the published pregame pick, written to `win_probability`. A finished game gets its final row (the last point is the result). A run with no game due before its 340-minute limit exits at once; one that reaches the limit with games still on starts the next run itself (`gh workflow run`, `actions: write`). One run at a time (`concurrency: live`). Never calls stats.nba.com |
 | Mon ~07:17 | GitHub Actions | `retrain` → `tipoff retrain --target prod` | pull staged history + both champions from `pipeline_state` → refit each recipe on every completed game → weekly walk-forward over the last 4 complete weeks, compared with what was published for the same games → push a refit (`game-v4-r<date>`, `player-v2-r<date>`) only if it's no worse (log loss within 0.005; player MAE ratio within 1%) → report in the job summary; an issue when a champion is kept. Shares the daily job's concurrency group |
 
@@ -85,11 +86,12 @@ GitHub cron runs in UTC, so Actions times drift by an hour with DST (shown for E
 │   │   │   ├── players.py        # PlayerModel: minutes × per-minute rates, quantile ranges + CQR
 │   │   │   ├── train_player.py   # selection on 2024-25, one-time test, tipoff-player@champion
 │   │   │   ├── live.py           # LiveModel (live win probability): inputs, out-of-time priors, minute grid
-│   │   │   └── train_live.py     # selection on 2024-25, one-time test, tipoff-live@champion
+│   │   │   ├── train_live.py     # selection on 2024-25, one-time test, tipoff-live@champion
+│   │   │   └── monitor_history.py # the monitor's rules set and checked on 2017-18..2024-25
 │   │   ├── evaluate/             # backtest, metrics, calibration, plots
 │   │   ├── predict/              # inference; explain.py turns contributions into top factors; players.py projects lines (+ backfill); live.py is the game-night job and the chart backfill
-│   │   ├── publish/              # writes to Postgres (SQLAlchemy); players.py: projections + actual lines
-│   │   └── cli.py                # typer CLI: tipoff ingest|features|train|predict|publish|results|backfill|daily|live|state
+│   │   ├── publish/              # writes to Postgres (SQLAlchemy); players.py: projections + actual lines; monitor.py: the model monitor's checks
+│   │   └── cli.py                # typer CLI: tipoff ingest|features|train|predict|publish|results|backfill|daily|live|monitor|state
 │   ├── tests/
 │   │   ├── test_no_leakage.py
 │   │   ├── test_features.py
@@ -121,7 +123,7 @@ GitHub cron runs in UTC, so Actions times drift by an hour with DST (shown for E
 │   └── public/models, public/textures/jerseys
 ├── assets-src/                   # raw ChatGPT/Meshy outputs (git-ignored or Git LFS)
 ├── scripts/assets/               # meshy_pipeline.py, optimize_assets.sh
-└── .github/workflows/ ci.yml, schedule-sync.yml, results-sync.yml, freshness-check.yml, live.yml
+└── .github/workflows/ ci.yml, schedule-sync.yml, results-sync.yml, freshness-check.yml, live.yml, monitor.yml
 ```
 
 ## 4. Database schema (Postgres)

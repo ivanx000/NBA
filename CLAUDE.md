@@ -100,6 +100,8 @@ uv run tipoff evaluate --test --live   # the live model's one-time 2025-26 test 
 uv run tipoff train --only live-champion   # fit on 2019-20..2025-26, register tipoff-live@champion
 uv run tipoff backfill --what live [--target prod]  # win-probability charts for finished games (2025-26 and this season)
 uv run tipoff live --target prod       # the game-night job (what .github/workflows/live.yml runs)
+uv run tipoff monitor [--target prod]  # model monitor: prediction and results checks (what .github/workflows/monitor.yml runs, with --pull)
+uv run tipoff monitor --validate       # redo its rules on 2017-18..2024-25 -> ml/config/monitor.json + ml/reports/monitor_validation.md
 uv run tipoff daily --target prod --if-needed        # local fallback (launchd, scripts/daily.sh)
 uv run tipoff daily --cloud --target prod            # what .github/workflows/daily.yml runs (cdn only)
 uv run tipoff state push --what all --target prod    # staged history + the champions (game, player, score) for the cloud job

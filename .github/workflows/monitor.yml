@@ -1,0 +1,76 @@
+name: monitor
+
+# Phase 21: once a day, check whether a published model has broken or gone clearly worse than its
+# baseline (`tipoff monitor`: the last 3 game days of predictions, and the last 200 graded games;
+# rules and limits in ml/config/monitor.json). On an alert it opens one issue labeled
+# `model-health` with the numbers, comments once a day while it lasts, and closes it once every
+# check is back to normal. Reads Postgres and the staged history only; never calls stats.nba.com.
+# GitHub may run the cron hours late, which is fine here.
+on:
+  schedule:
+    - cron: "23 16 * * *" # ~11:23 ET (EST), after the morning daily run
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: monitor
+  cancel-in-progress: false
+
+jobs:
+  monitor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      DATABASE_URL_PROD: ${{ secrets.DATABASE_URL }}
+      MLFLOW_DISABLE_AGENT_HINT: "1"
+    defaults:
+      run:
+        working-directory: ml
+    steps:
+      - uses: actions/checkout@v7
+      - name: Skip until the DATABASE_URL secret exists
+        id: gate
+        run: if [ -z "$DATABASE_URL_PROD" ]; then echo "skip=true" >> "$GITHUB_OUTPUT"; echo "::warning::DATABASE_URL secret not set; skipping"; fi
+      - uses: astral-sh/setup-uv@v10.3.3
+        if: steps.gate.outputs.skip != 'true'
+        with:
+          enable-cache: true
+          cache-dependency-glob: ml/uv.lock
+      - if: steps.gate.outputs.skip != 'true'
+        run: uv sync --locked
+      - name: Check the published models
+        id: check
+        if: steps.gate.outputs.skip != 'true'
+        run: uv run tipoff monitor --target prod --pull
+      - name: Open, update or close the model-health issue
+        if: steps.gate.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ALERT: ${{ steps.check.outputs.alert }}
+          BODY: ${{ steps.check.outputs.body }}
+        run: |
+          label=model-health
+          today=$(TZ=America/New_York date +%F)
+          gh label create "$label" --color B60205 \
+            --description "Opened by the model monitor (Phase 21)" 2>/dev/null || true
+          open=$(gh issue list --label "$label" --state open --json number --jq '.[0].number // empty')
+          if [ "$ALERT" = "true" ]; then
+            if [ -z "$open" ]; then
+              { echo "The model monitor flagged a published model on $today."; echo; cat "$BODY"; } \
+                | gh issue create --title "Model health: a published model needs a look" \
+                    --label "$label" --body-file -
+            else
+              last=$(gh issue view "$open" --json comments --jq '.comments[-1].body // ""')
+              if ! grep -q "on $today" <<<"$last"; then
+                { echo "Still flagged on $today."; echo; cat "$BODY"; } \
+                  | gh issue comment "$open" --body-file -
+              fi
+            fi
+          elif [ -n "$open" ]; then
+            { echo "Back to normal on $today."; echo; cat "$BODY"; } \
+              | gh issue comment "$open" --body-file -
+            gh issue close "$open"
+          fi

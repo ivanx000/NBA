@@ -471,5 +471,26 @@ Notes:
 - Dev's pregame picks stop in mid-November (only the prod daily job keeps them current), so on dev 105 of this season's finished games have no chart; prod has a pick for every game.
 - Deployed to prod 2026-12-12: migration `0008`, CI green, the champion pushed, 1,671 charts (all 1,316 of 2025-26 and all 355 finished games this season, every one with a pick). A hand-started `live.yml` run on prod loaded the champion, found no game yet and exited. The two Vercel Schedules (11:40 and 18:30 ET) first fire on 2026-12-12; `live.yml`'s own cron (23:45 UTC) is the backstop.
 
+## Phase 21: Model monitoring alert
+A daily check that tells the user when a published model has broken or gone clearly worse than its baseline (the user's choices, 2026-12-12), instead of waiting for someone to look at `/performance`. It watches the **win chance** (against Elo), the **projected score** (the margin against the Elo margin, the total against the league scoring level) and the **player projections** (points, rebounds and assists against each player's last-10 average). The live win probability waits until it has a season of live charts. The channel is a **GitHub issue** labeled `model-health`: opened once with the numbers, a comment each day it still holds, closed when every check is back to normal.
+
+**Two checks** (the user's decision after the history check, 2026-12-12):
+- **Prediction check** (same day, no results needed): the last 3 game days of published predictions against the baseline: correlation, mean shift and spread. An alert outside everything seen on 2017-18..2024-25. For pipeline breaks.
+- **Results check** (slow drift): over the last 200 graded games, the model's error minus the baseline's (log loss, squared error, absolute error per player averaged per game); an alert when a one-sided test puts it above zero at z > 3.09 on 3 game days in a row.
+
+Why not the rule first planned (results only, z > 1.645 on 7 game days in a row): checked on 2017-18..2024-25 it fired twice (29 game days in 2017-18, 9 in 2019-20: real stretches where the model trailed Elo), and single games are so noisy that even a model stuck at 50% took up to five weeks to catch. The original idea (worse than Elo over 50 games for two weeks) would have fired for weeks in 2025-26, when the model and Elo finished nearly tied.
+
+- [x] Rules set and checked on history (`tipoff monitor --validate`, `ml/src/tipoff/models/monitor_history.py`): the win chance and projected score from the weekly walk-forward backfills, 2017-18..2024-25 (2016-17 has no earlier season for its calibrator), the player projections fit once per season on every earlier season (on 2024-25 within 0.01 of the weekly walk-forward's points error, at a fraction of the time). Prediction bounds just outside the history; the results rule the quickest of 27 tried (window 50/100/200, z 1.645/2.326/3.09, 3/5/7 days) that never fires on it. Report `ml/reports/monitor_validation.md`, settings `ml/config/monitor.json`; 2025-26 reported as a check
+- [x] `tipoff monitor --target prod [--pull]`: reads the current published predictions and results for this season and last from Postgres, the players' last-10 averages from the staged box scores (the player features' own, so the player prediction check runs one day behind), prints a table per model and writes `alert` and the issue body to `$GITHUB_OUTPUT`. Tests: a noisy tie never alerts, a flat model trips the prediction check within 3 game days, the streak and the full window, player errors count once per game, reading from Postgres grades only finished games; Postgres and staged data only (the cloud-only test covers it)
+- [x] Workflow: `.github/workflows/monitor.yml`, once a day (~11:23 ET, GitHub's cron; late is fine), `issues: write`, `gh` to create, comment on or close the open `model-health` issue. Its own workflow rather than a step in `daily.yml`, which starts hourly and mostly exits early, so the issue would get repeat comments
+- [x] Docs: ML_PLAN section 7, ARCHITECTURE (the job, the layout), the pipeline docs page, CLAUDE.md commands
+- [ ] Prod deploy: push, a hand-started `monitor.yml` run against prod
+
+Notes:
+- Catching breaks (from each season's first January game, game days, across the 8 seasons): the prediction check caught a flat 50% win chance, a zero margin, a total 15 points high, player stats at half and every "wrong games" shuffle in 1–3 days, except the total put on the wrong games, which it can't see (the day's average doesn't move); the results check took 14–90 days for the game-level breaks and 3–10 for the player ones, and caught the shuffled total in 4 of 8 seasons.
+- Prediction-check limits (agreement at least / shift within / spread at least): win chance 0.47 / −0.39..+0.44 log-odds / 0.17; margin 0.40 / −2.28..+2.67 / 1.25; total (not correlated: the level is one number a day) −16.2..+10.0 / 1.77; points 0.82 / −1.89..+2.60 / 3.48; rebounds 0.85 / −0.32..+0.75 / 1.58; assists 0.86 / −0.56..+0.62 / 1.33.
+- 2025-26 (the check season): no alert from either check on any model.
+- Run against dev on 2026-12-12: all clear, every model ahead of its baseline over its latest window.
+
 ## Later ideas
 - (none yet)
