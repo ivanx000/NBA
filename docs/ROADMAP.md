@@ -460,7 +460,7 @@ Bar to beat: the pregame chance alone (it never moves), and a classic margin-and
 - [x] Site: game page chart (pregame pick at tip, period marks, 50% line, the result at the end) and live chance, polling about every 30 seconds while the game is on (a short server cache so visitors share reads); the live chance on home page game cards; reduced motion skips the line drawing; works on phones
 - [x] `/performance` or the docs: how good the live chance is (calibration, by minute) this season
 - [x] Docs (ML_PLAN 6e, ARCHITECTURE, PRD, DESIGN, the site's /docs `live-win-probability`), mobile and reduced motion checked
-- [ ] Prod deploy: migration `0008`, push, `tipoff state push --what live-champion --target prod`, `tipoff backfill --what live --target prod`, the two Vercel Schedules live
+- [x] Prod deploy: migration `0008`, push, `tipoff state push --what live-champion --target prod`, `tipoff backfill --what live --target prod`, the two Vercel Schedules live
 
 Notes:
 - Play-by-play staged: 2019-20 865 games (a quarter of that season is missing on the CDN, all 403s, re-checked), then 1,171..1,320 a season through 2025-26; 19 skipped because the feed ends before the box score's final, 2 because the response never parses. About 31 KB gzipped per game.
@@ -469,6 +469,7 @@ Notes:
 - Selection on 2024-25: LightGBM (15 leaves) 0.4561, logistic 0.4562, against the pregame chance 0.5952 and margin and time 0.5011. The two candidates tie in regulation; LightGBM is better in overtime. Test on 2025-26: 0.4477 against 0.5899 and 0.4893; in overtime (345 states) it trailed margin and time, 0.591 to 0.546. Not tuned on it.
 - Storing one row per game (latest state plus the chart's points as JSON, thinned to score and period changes, moves of 2 points and every 20 seconds of play) instead of one row per play: an update rewrites one row, and a game page reads one row.
 - Dev's pregame picks stop in mid-November (only the prod daily job keeps them current), so on dev 105 of this season's finished games have no chart; prod has a pick for every game.
+- Deployed to prod 2026-12-12: migration `0008`, CI green, the champion pushed, 1,671 charts (all 1,316 of 2025-26 and all 355 finished games this season, every one with a pick). A hand-started `live.yml` run on prod loaded the champion, found no game yet and exited. The two Vercel Schedules (11:40 and 18:30 ET) first fire on 2026-12-12; `live.yml`'s own cron (23:45 UTC) is the backstop.
 
 ## Later ideas
 - (none yet)
