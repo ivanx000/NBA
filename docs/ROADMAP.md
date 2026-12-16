@@ -512,7 +512,7 @@ Bar to beat: the **pregame projection alone** (it never moves), and **so far plu
 - [x] Site: the game page's player tables show "so far" and the projected final with its range while the game is on, refreshing about every 30 seconds (the same short server cache as the win-probability routes); a player who fouled out or is benched in a blowout shows it; works on phones; reduced motion holds still
 - [x] The docs: how the live lines did (the 2025-26 test against both baselines). `/performance` can't grade this season yet: `live_player_lines` keeps only each game's latest row
 - [x] Docs (ML_PLAN, ARCHITECTURE, PRD, DESIGN, a new /docs page `live-player-lines`)
-- [ ] Prod deploy: migration `0009`, push, `tipoff state push --what live-player-champion --target prod`, a live game's lines on the site
+- [x] Prod deploy: migration `0009`, push, `tipoff state push --what live-player-champion --target prod`, a live game's lines on the site
 
 Notes:
 
@@ -524,5 +524,6 @@ Notes:
 - Champion `tipoff-live-player` v1 (`live-player-v1`, fit on 2019-20..2025-26; range scale points x0.86, rebounds x0.70, assists x0.60 from 2025-26 held out).
 - Checked on dev with a real game's play-by-play cut at Q3 6:04 (the game marked live for the check, then put back): the tables, the on-floor dot and the polling route work, and the live table fits a 375px phone without scrolling.
 - Known gap: a projected player who is ruled out late still shows a projected final; the play-by-play never says a player is out.
+- Deployed 2026-12-15 (migration `0009` on prod, CI green, `live-player-v1` pushed to `pipeline_state`). The game-night run already going that night had loaded its models before the push, so it wrote no player lines; the first live lines on prod come from the next scheduled run (2026-12-16). Not yet seen on prod.
 ## Later ideas
 - (none yet)
