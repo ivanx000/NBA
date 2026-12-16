@@ -159,6 +159,23 @@ def push_live_champion(engine: Engine, model: Any, info: dict[str, Any]) -> str:
     return push(engine, "live_champion", buf.getvalue(), meta)
 
 
+def push_live_player_champion(engine: Engine, model: Any, info: dict[str, Any]) -> str:
+    buf = io.BytesIO()
+    joblib.dump(model, buf)
+    meta = json.loads(json.dumps(info, default=str))
+    return push(engine, "live_player_champion", buf.getvalue(), meta)
+
+
+def pull_live_player_champion(engine: Engine) -> tuple[Any, dict[str, Any]] | None:
+    """The live player-line champion (Phase 22), or None when none has been pushed: the
+    game-night job then writes the win probability only."""
+    try:
+        data, meta = pull(engine, "live_player_champion")
+    except StateError:
+        return None
+    return joblib.load(io.BytesIO(data)), meta
+
+
 def pull_live_champion(engine: Engine) -> tuple[Any, dict[str, Any]]:
     """The live win-probability champion and its provenance; bytes only from our own database."""
     data, meta = pull(engine, "live_champion")

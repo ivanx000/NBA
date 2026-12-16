@@ -60,7 +60,7 @@ export const games = pgTable(
 
 export const modelVersions = pgTable("model_versions", {
   modelVersion: text("model_version").primaryKey(), // e.g. game-v1
-  kind: text("kind").notNull(), // game | player | score | live
+  kind: text("kind").notNull(), // game | player | score | live | live-player
   trainedAt: timestamp("trained_at", { withTimezone: true }).notNull(),
   trainWindow: text("train_window"),
   metrics: jsonb("metrics"),
@@ -207,6 +207,27 @@ export const winProbability = pgTable(
   },
   (t) => [check("win_probability_source_check", sql`${t.source} in ('live', 'backfill')`)],
 );
+
+/**
+ * Live player lines (Phase 22): one row per game, rewritten by the game-night job about every 30
+ * seconds while the game is on, for the players who have a published pregame projection.
+ * `players` is [{playerId, teamId, minutes, pf, onFloor, pts, reb, ast (so far), projPts,
+ * projPtsLo, projPtsHi, projReb, ..., projAstHi (the projected final and its 80% range)}, ...].
+ * A final game's row holds each player's final line (the projection equals it).
+ */
+export const livePlayerLines = pgTable("live_player_lines", {
+  gameId: text("game_id")
+    .primaryKey()
+    .references(() => games.gameId),
+  modelVersion: text("model_version")
+    .notNull()
+    .references(() => modelVersions.modelVersion),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull(),
+  period: integer("period").notNull(),
+  clock: real("clock").notNull(),
+  isFinal: boolean("is_final").notNull().default(false),
+  players: jsonb("players").notNull(),
+});
 
 /** Latest pregame prediction per game; live predictions win over backfilled ones. */
 export const currentGamePredictions = pgView("current_game_predictions", {

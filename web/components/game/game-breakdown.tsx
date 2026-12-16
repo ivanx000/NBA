@@ -13,6 +13,7 @@ import { requireTeam } from "@/lib/teams";
 import { FactorBars } from "./factor-bars";
 import { FinalBadge } from "./final-badge";
 import { AdvancedMatchup } from "./advanced-stats";
+import { LivePlayerTables } from "./live-player-tables";
 import { PlayerTable } from "./player-lines";
 import { ProjectedScoreLine } from "./projected-score";
 import { TeamNumbers } from "./team-numbers";
@@ -208,7 +209,11 @@ export function GameBreakdown({ detail }: { detail: GameDetail }) {
 
       <section className="breakdown__players" aria-labelledby="players">
         <h2 id="players" className="eyebrow">
-          {game.status === "final" ? "Player lines: projected and real" : "Projected player lines"}
+          {game.status === "final"
+            ? "Player lines: projected and real"
+            : game.status === "live"
+              ? "Player lines: live"
+              : "Projected player lines"}
         </h2>
         {game.players.home.length + game.players.away.length === 0 ? (
           <p className="breakdown__muted">
@@ -220,20 +225,37 @@ export function GameBreakdown({ detail }: { detail: GameDetail }) {
           </p>
         ) : (
           <>
-            <div className="player-tables">
-              {(["away", "home"] as const).map((side) =>
-                game.players[side].length ? (
-                  <PlayerTable
-                    key={side}
-                    lines={game.players[side]}
-                    teamName={`${game[side].city} ${game[side].name}`}
-                    color={readableTeamColor(requireTeam(game[side].teamId))}
-                    advanced={advanced?.players}
-                  />
-                ) : null,
-              )}
-            </div>
+            {game.status === "live" ? (
+              <LivePlayerTables
+                gameId={game.gameId}
+                players={game.players}
+                initial={detail.livePlayers}
+                advanced={advanced?.players}
+                sides={(["away", "home"] as const).map((side) => ({
+                  key: side,
+                  teamName: `${game[side].city} ${game[side].name}`,
+                  color: readableTeamColor(requireTeam(game[side].teamId)),
+                }))}
+              />
+            ) : (
+              <div className="player-tables">
+                {(["away", "home"] as const).map((side) =>
+                  game.players[side].length ? (
+                    <PlayerTable
+                      key={side}
+                      lines={game.players[side]}
+                      teamName={`${game[side].city} ${game[side].name}`}
+                      color={readableTeamColor(requireTeam(game[side].teamId))}
+                      advanced={advanced?.players}
+                    />
+                  ) : null,
+                )}
+              </div>
+            )}
             <p className="breakdown__muted breakdown__small">
+              {game.status === "live"
+                ? "Live: each number is the line so far; under it, the projected final and its 80% range, updated about every 30 seconds from the play-by-play. ● on the floor. "
+                : ""}
               Each team&apos;s 8 players with the most projected minutes. Projections assume he plays; under each
               number is its 80% range, which should hold the real number 8 times in 10.
               {game.status === "final" && " Real numbers are marked ✓ inside the range, ✗ outside."}{" "}

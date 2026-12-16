@@ -13,10 +13,11 @@ import type { GameAdvanced, GameExtras, GameStatus, Slate, SlateGame, SlateTeam 
 import { leagueAverage, type RatingPoint, type TeamGame, type TeamPageData } from "@/lib/team-page";
 import { headToHead, type PastGame, type RecentGame, recentGames, seriesGames, teamStats } from "@/lib/team-stats";
 import { getTeam, requireTeam } from "@/lib/teams";
+import type { LivePlayerLines, LivePlayerRow } from "@/lib/live-lines";
 import { GRADED_MOMENTS, type LiveChance, type LiveGrades, type WinProbability, type WinProbPoint } from "@/lib/win-prob";
 
 import type { Db } from "./client";
-import { currentGamePredictions, currentPlayerProjections, currentScorePredictions, games, winProbability } from "./schema";
+import { currentGamePredictions, currentPlayerProjections, currentScorePredictions, games, livePlayerLines, winProbability } from "./schema";
 
 function rows<T>(result: unknown): T[] {
   return (Array.isArray(result) ? result : (result as { rows: T[] }).rows) as T[];
@@ -383,6 +384,8 @@ export interface GameDetail {
   advanced: GameAdvanced | null;
   /** The win-probability chart, once the game has started (Phase 20). */
   winProb: WinProbability | null;
+  /** The projected players' live lines while the game is on (Phase 22). */
+  livePlayers: LivePlayerLines | null;
 }
 
 /** ``gameId``'s breakdown, or null if there's no such game. Any day (past games included). Uncached. */
@@ -392,14 +395,16 @@ export async function fetchGameDetail(db: Db, gameId: string): Promise<GameDetai
   const day = String(row.gameDate);
   const [past, players, finished] = await Promise.all([pastGames(db, day), playersFor(db, [row]), seriesGamesFor(db, [gameId])]);
   const game = toSlateGame(row, past, day, players.get(gameId), finished);
-  const [advanced, winProb] = await Promise.all([
+  const [advanced, winProb, livePlayers] = await Promise.all([
     advancedFor(db, [game], day).then((m) => m.get(gameId) ?? null),
     fetchWinProbability(db, gameId),
+    game.status === "live" ? fetchLivePlayerLines(db, gameId) : Promise.resolve(null),
   ]);
   return {
     game,
     advanced,
     winProb,
+    livePlayers,
     form: {
       home: recentGames(past, game.home.teamId, day),
       away: recentGames(past, game.away.teamId, day),
@@ -695,6 +700,27 @@ export async function fetchLiveChances(db: Db, ids: string[]): Promise<LiveChanc
 /** The game-night job rewrites a live game's row about every 30 seconds: visitors share a
  * 15-second cache. */
 const LIVE_CACHE = { stale: 15, revalidate: 15, expire: 60 };
+
+/** A game's live player lines (Phase 22), or null when the game-night job hasn't written any. */
+export async function fetchLivePlayerLines(db: Db, gameId: string): Promise<LivePlayerLines | null> {
+  const [row] = await db.select().from(livePlayerLines).where(eq(livePlayerLines.gameId, gameId)).limit(1);
+  if (!row) return null;
+  return {
+    gameId: row.gameId,
+    period: row.period,
+    clock: row.clock,
+    isFinal: row.isFinal,
+    updatedAt: row.updatedAt.toISOString(),
+    players: row.players as LivePlayerRow[],
+  };
+}
+
+export async function getLivePlayerLines(gameId: string): Promise<LivePlayerLines | null> {
+  "use cache";
+  cacheLife(LIVE_CACHE);
+  const { getDb } = await import("./client");
+  return fetchLivePlayerLines(getDb(), gameId);
+}
 
 export async function getWinProbability(gameId: string): Promise<WinProbability | null> {
   "use cache";

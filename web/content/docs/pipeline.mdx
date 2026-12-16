@@ -8,7 +8,7 @@ anyone at a keyboard.
   B --> C["10:40<br/>freshness-check"]
   C --> M["~11:23<br/>monitor"]
   M --> E["17:50<br/>daily --refresh"]
-  E --> L["18:30 until the last game ends<br/>live: win probability"]
+  E --> L["18:30 until the last game ends<br/>live: win probability, player lines"]
   L --> D["18:17–02:17 hourly<br/>results-sync"]
   D -. "next morning" .-> A`}
 />
@@ -23,7 +23,7 @@ anyone at a keyboard.
 | 17:50 | `daily --refresh` | Fetches the 5:45 PM injury report, re-predicts today's games and players, and re-publishes the games that haven't started. Once a day |
 | 10:40 | `freshness-check` | Fails (and emails) if any of today's games lacks a live prediction |
 | ~11:23 | `monitor` | Checks the published win chances, projected scores and player projections against their baselines: the last three game days of predictions (do they still agree with Elo, the Elo margin and the players' recent averages, as closely as in any season since 2017-18?) and the last 200 graded games (clearly worse than the baseline three game days running?). On an alert it opens a GitHub issue, and closes it when things are back to normal |
-| 11:40 and 18:30 | `live` | The game-night job: about every 30 seconds while any game is on, reads today's scoreboard and each live game's play-by-play from cdn.nba.com, works out each team's [live win probability](/docs/live-win-probability) and writes it with the score. Exits once the day's games are over; a run that nears GitHub's 6-hour limit with games still on starts the next one itself |
+| 11:40 and 18:30 | `live` | The game-night job: about every 30 seconds while any game is on, reads today's scoreboard and each live game's play-by-play from cdn.nba.com, works out each team's [live win probability](/docs/live-win-probability) and writes it with the score, and the projected players' [live lines](/docs/live-player-lines) from the same play-by-play. Exits once the day's games are over; a run that nears GitHub's 6-hour limit with games still on starts the next one itself |
 | Hourly ~18:17–02:17 | `results-sync` | Live status and final scores, which grade the predictions (the game-night job keeps them fresher while it runs) |
 
 GitHub runs scheduled workflows as best effort, and in this repo they started 5 to 11 hours late,

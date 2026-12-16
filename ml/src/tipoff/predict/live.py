@@ -25,6 +25,8 @@ from tipoff.db import tables, upsert
 from tipoff.ingest.http import PermanentHTTPError, TransientHTTPError, get_cdn_json
 from tipoff.ingest.nba_cdn import SCOREBOARD_URL, parse_scoreboard
 from tipoff.ingest.pbp import PBP_URL, parse_pbp
+from tipoff.predict.live_players import lines as live_lines
+from tipoff.predict.live_players import write_lines
 
 log = logging.getLogger(__name__)
 
@@ -127,6 +129,7 @@ class LiveRun:
     finished: set[str] = field(default_factory=set)
     skipped: set[str] = field(default_factory=set)
     handoff: bool = False
+    player_lines: int = 0  # live_player_lines rows written (Phase 22)
 
 
 def _final_written(engine: Engine, game_ids: list[str]) -> set[str]:
@@ -142,8 +145,12 @@ def _final_written(engine: Engine, game_ids: list[str]) -> set[str]:
 def run_live(engine: Engine, model, *, interval: float = 30.0, budget: timedelta = timedelta(
         minutes=340), lookahead: timedelta = timedelta(minutes=20),
         fetch: Callable[[str], dict] = get_cdn_json, clock: Callable[[], datetime] = lambda:
-        datetime.now(UTC), sleep: Callable[[float], None] = time.sleep) -> LiveRun:  # fmt: skip
-    """Loop until today's games are all final (or none is due before the budget runs out)."""
+        datetime.now(UTC), sleep: Callable[[float], None] = time.sleep,
+        player_model=None) -> LiveRun:  # fmt: skip
+    """Loop until today's games are all final (or none is due before the budget runs out).
+    With ``player_model``, regular-season games with published player projections also get their
+    players' live lines (Phase 22) from the same play-by-play document; a failure there never
+    stops the win probability."""
     run = LiveRun()
     start = clock()
     deadline = start + budget
@@ -165,7 +172,8 @@ def run_live(engine: Engine, model, *, interval: float = 30.0, budget: timedelta
         todo = board[(board["status"] == "live")
                      | ((board["status"] == "final") & ~board["game_id"].isin(done))]  # fmt: skip
         picks = pregame_picks(engine, todo["game_id"].tolist())
-        charts = {}
+        projections = _projections(engine, todo) if player_model is not None else {}
+        charts, player_lines = {}, {}
         for g in todo.itertuples(index=False):
             if g.game_id not in picks:
                 run.skipped.add(g.game_id)
@@ -183,9 +191,21 @@ def run_live(engine: Engine, model, *, interval: float = 30.0, budget: timedelta
                 home_won = int(g.home_score) > int(g.away_score)
                 run.finished.add(g.game_id)
             charts[g.game_id] = chart(rows, picks[g.game_id], model, home_won)
+            if g.game_id in projections:
+                try:
+                    player_lines[g.game_id] = live_lines(
+                        doc, projections[g.game_id], int(g.home_team_id), player_model, final
+                    )
+                except Exception:
+                    log.exception("player lines for %s", g.game_id)
             if len(rows):
                 seen[g.game_id] = int(rows["order"].iloc[-1])
         run.written += write_charts(engine, charts, model, "live", clock())
+        if player_lines:
+            try:
+                run.player_lines += write_lines(engine, player_lines, player_model, clock())
+            except Exception:
+                log.exception("writing player lines")
         run.loops += 1
 
         now = clock()
@@ -204,6 +224,18 @@ def run_live(engine: Engine, model, *, interval: float = 30.0, budget: timedelta
             run.handoff = True
             return run
         sleep(interval)
+
+
+def _projections(engine: Engine, todo: pd.DataFrame) -> dict[str, pd.DataFrame]:
+    """Published player projections for today's regular-season games still to be written."""
+    from tipoff.predict.live_players import published_projections
+
+    ids = todo.loc[todo["game_id"].str.startswith("002"), "game_id"].tolist()
+    try:
+        return published_projections(engine, ids)
+    except Exception:
+        log.exception("reading player projections")
+        return {}
 
 
 def backfill_charts(pbp_rows: pd.DataFrame, picks: dict[str, float], results: dict[str, bool],

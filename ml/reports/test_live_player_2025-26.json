@@ -1,0 +1,27 @@
+{
+  "ran_at": "2026-12-16T02:05:28+00:00",
+  "test_season": "2025-26",
+  "champion": "lgbm-31",
+  "n_games": 1226,
+  "n_player_games": 19358,
+  "overall": {
+    "pregame": {
+      "pts_mae": 4.3717,
+      "reb_mae": 1.7465,
+      "ast_mae": 1.2653
+    },
+    "rate": {
+      "pts_mae": 3.5738,
+      "reb_mae": 1.415,
+      "ast_mae": 1.0117
+    },
+    "champion": {
+      "pts_mae": 3.2335,
+      "pts_cover": 0.8083,
+      "reb_mae": 1.2814,
+      "reb_cover": 0.8107,
+      "ast_mae": 0.9363,
+      "ast_cover": 0.8
+    }
+  }
+}

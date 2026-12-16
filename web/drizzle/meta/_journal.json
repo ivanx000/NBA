@@ -64,6 +64,13 @@
       "when": 1797045095092,
       "tag": "0008_win_probability",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797383926572,
+      "tag": "0009_live_player_lines",
+      "breakpoints": true
     }
   ]
 }

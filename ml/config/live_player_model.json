@@ -1,0 +1,60 @@
+{
+  "champion": "lgbm-31",
+  "kind": "lgbm",
+  "params": {
+    "num_leaves": 31
+  },
+  "selected_on": "2024-25",
+  "trained_on": [
+    "2019-20",
+    "2020-21",
+    "2021-22",
+    "2022-23",
+    "2023-24"
+  ],
+  "valid": {
+    "pregame": {
+      "pts_mae": 4.4231,
+      "reb_mae": 1.7553,
+      "ast_mae": 1.2614
+    },
+    "rate": {
+      "pts_mae": 3.5982,
+      "reb_mae": 1.4331,
+      "ast_mae": 1.0004
+    },
+    "ridge": {
+      "pts_mae": 3.3616,
+      "reb_mae": 1.3363,
+      "ast_mae": 0.9487
+    },
+    "lgbm-31": {
+      "pts_mae": 3.263,
+      "reb_mae": 1.2935,
+      "ast_mae": 0.9282
+    },
+    "lgbm-63": {
+      "pts_mae": 3.2628,
+      "reb_mae": 1.2944,
+      "ast_mae": 0.9286
+    }
+  },
+  "valid_relative": {
+    "ridge": 0.9383,
+    "lgbm-31": 0.9124,
+    "lgbm-63": 0.9127
+  },
+  "valid_coverage": {
+    "pts": 0.8026,
+    "reb": 0.8075,
+    "ast": 0.8047
+  },
+  "range_scale": {
+    "pts": 0.86,
+    "reb": 0.7,
+    "ast": 0.58
+  },
+  "n_train_player_games": 85674,
+  "n_valid_player_games": 19207,
+  "n_valid_games": 1222
+}

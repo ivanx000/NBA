@@ -99,6 +99,9 @@ uv run tipoff train --only live        # live win probability: pick the model on
 uv run tipoff evaluate --test --live   # the live model's one-time 2025-26 test (already run)
 uv run tipoff train --only live-champion   # fit on 2019-20..2025-26, register tipoff-live@champion
 uv run tipoff backfill --what live [--target prod]  # win-probability charts for finished games (2025-26 and this season)
+uv run tipoff train --only live-player # live player lines: pick the model on 2024-25 -> ml/config/live_player_model.json
+uv run tipoff evaluate --test --live-player  # the live player model's one-time 2025-26 test (already run)
+uv run tipoff train --only live-player-champion  # fit on 2019-20..2025-26, register tipoff-live-player@champion
 uv run tipoff live --target prod       # the game-night job (what .github/workflows/live.yml runs)
 uv run tipoff monitor [--target prod]  # model monitor: prediction and results checks (what .github/workflows/monitor.yml runs, with --pull)
 uv run tipoff monitor --validate       # redo its rules on 2017-18..2024-25 -> ml/config/monitor.json + ml/reports/monitor_validation.md

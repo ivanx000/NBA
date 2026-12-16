@@ -103,3 +103,23 @@
   vertical-align: top;
   color: var(--text-muted);
 }
+
+/* --- Live (Phase 22): so far in bold, the projected final and its range under it --------- */
+.player-table__live-proj {
+  display: block;
+  font-family: var(--font-jetbrains), ui-monospace, monospace;
+  font-size: 0.7rem;
+  color: var(--text-muted);
+}
+.player-live__on {
+  margin-left: 0.4rem;
+  font-size: 0.55rem;
+  vertical-align: 0.15em;
+  color: var(--good);
+}
+.player-status[data-fouls] {
+  color: var(--red-hi);
+}
+.player-table--live tr[data-off] th > span:first-child {
+  color: var(--text-muted);
+}

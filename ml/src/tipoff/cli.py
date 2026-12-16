@@ -182,6 +182,8 @@ class ModelSet(StrEnum):
     score_champion = "score-champion"
     live = "live"
     live_champion = "live-champion"
+    live_player = "live-player"
+    live_player_champion = "live-player-champion"
 
 
 @app.command()
@@ -207,8 +209,32 @@ def train(
     `--only live` picks the live win-probability model on 2024-25 play-by-play
     (ml/config/live_model.json, ml/reports/live_selection_validation.md);
     `--only live-champion` fits it on 2019-20..2025-26 and registers tipoff-live@champion.
+
+    `--only live-player` picks the live player-line model on 2024-25
+    (ml/config/live_player_model.json, ml/reports/live_player_selection_validation.md);
+    `--only live-player-champion` fits it on 2019-20..2025-26 and registers
+    tipoff-live-player@champion.
     """
     from tipoff.evaluate.metrics import to_markdown
+
+    if only is ModelSet.live_player:
+        from tipoff.models.train_live_players import select as select_lp
+
+        out = select_lp(log_to_mlflow=mlflow_log)
+        typer.echo(f"live-player: champion {out['champion']}; valid MAE "
+                   + ", ".join(f"{k} " + "/".join(f"{v[f'{s}_mae']:.3f}" for s in
+                                                  ("pts", "reb", "ast"))
+                               for k, v in out["valid"].items())
+                   + f"; coverage {out['valid_coverage']}")  # fmt: skip
+        typer.echo(f"report: {out['report']}")
+        return
+    if only is ModelSet.live_player_champion:
+        from tipoff.models.train_live_players import train_live_player_champion
+
+        info = train_live_player_champion()
+        typer.echo(f"registered tipoff-live-player v{info['version']} @champion "
+                   f"({info['model'].kind}, {info['train_window']})")  # fmt: skip
+        return
 
     if only is ModelSet.live:
         from tipoff.models.train_live import select as select_live
@@ -300,10 +326,30 @@ def evaluate(
     live: Annotated[
         bool, typer.Option("--live", help="The live win-probability model (Phase 20).")
     ] = False,
+    live_player: Annotated[
+        bool, typer.Option("--live-player", help="The live player-line model (Phase 22).")
+    ] = False,
 ) -> None:
     """Final evaluation on the test season (once) and the monthly walk-forward backtest."""
     from tipoff.evaluate.metrics import to_markdown
     from tipoff.models.final import TestAlreadyRunError, final_test, walk_forward
+
+    if live_player:
+        if not test:
+            raise typer.BadParameter(
+                "the live player model is validated by `tipoff train --only live-player`",
+                param_hint="--live-player")  # fmt: skip
+        from tipoff.models.train_live_players import final_test as lp_test
+
+        try:
+            res = lp_test(force=force_retest)
+        except TestAlreadyRunError as e:
+            raise typer.BadParameter(str(e), param_hint="--test") from e
+        typer.echo(f"live player test {res['test_season']}: {res['n_player_games']:,} "
+                   f"player-games; " + "; ".join(f"{k} " + "/".join(
+                       f"{v[f'{s}_mae']:.3f}" for s in ("pts", "reb", "ast"))
+                       for k, v in res["overall"].items()))  # fmt: skip
+        return
 
     if live:
         if not test:
@@ -830,26 +876,33 @@ def live(
     ] = 340,
     verbose: Annotated[bool, typer.Option("--verbose", "-v")] = False,
 ) -> None:
-    """The game-night job: live win probability for today's games until they're all final.
+    """The game-night job: live win probability for today's games until they're all final, and
+    the projected players' live lines (Phase 22) when a live player champion is in pipeline_state.
 
-    Reads cdn.nba.com's scoreboard and play-by-play only (safe in CI). Uses the live champion
-    from pipeline_state (`tipoff state push --what live-champion`). When time runs out with games
-    still on, writes `handoff=true` to $GITHUB_OUTPUT so the workflow starts a fresh run.
+    Reads cdn.nba.com's scoreboard and play-by-play only (safe in CI). Uses the live champions
+    from pipeline_state (`tipoff state push --what live-champion` and `--what
+    live-player-champion`). When time runs out with games still on, writes `handoff=true` to
+    $GITHUB_OUTPUT so the workflow starts a fresh run.
     """
     import os
     from datetime import timedelta
 
     from tipoff.db import get_engine
     from tipoff.predict.live import run_live
-    from tipoff.state import pull_live_champion
+    from tipoff.state import pull_live_champion, pull_live_player_champion
 
     logging.basicConfig(level=logging.INFO if verbose else logging.WARNING,
                         format="%(asctime)s %(levelname)s %(name)s: %(message)s")  # fmt: skip
     engine = get_engine(target.value)
     model, info = pull_live_champion(engine)
-    run = run_live(engine, model, interval=interval, budget=timedelta(minutes=budget_minutes))
+    pulled = pull_live_player_champion(engine)
+    player_model = pulled[0] if pulled else None
+    run = run_live(engine, model, interval=interval, budget=timedelta(minutes=budget_minutes),
+                   player_model=player_model)  # fmt: skip
     typer.echo(f"live ({info.get('model_version')}): {run.loops} updates, {run.written} rows, "
                f"{len(run.finished)} games finished"
+               + (f", {run.player_lines} player-line rows" if player_model else
+                  ", no live player model")
                + (f", no pregame pick for {sorted(run.skipped)}" if run.skipped else "")
                + (", handing off" if run.handoff else ""))  # fmt: skip
     out = os.environ.get("GITHUB_OUTPUT")
@@ -1155,6 +1208,7 @@ class StateWhat(StrEnum):
     player_champion = "player-champion"
     score_champion = "score-champion"
     live_champion = "live-champion"
+    live_player_champion = "live-player-champion"
     all = "all"
 
 
@@ -1215,6 +1269,22 @@ def state_push(
                     "train_window": getattr(model, "train_window", None)}  # fmt: skip
             digest = push_live_champion(engine, model, info)
             typer.echo(f"state: live champion {model.version} pushed ({digest[:12]}) "
+                       f"to {target.value}")  # fmt: skip
+    if what in (StateWhat.live_player_champion, StateWhat.all):
+        from tipoff.models.train_live_players import load_live_player_champion
+        from tipoff.state import push_live_player_champion
+
+        try:
+            model = load_live_player_champion()
+        except Exception as e:
+            if what is StateWhat.live_player_champion:
+                raise
+            typer.echo(f"state: no live player champion registered ({type(e).__name__}); skipped")
+        else:
+            info = {"model_version": model.version, "kind": model.kind,
+                    "train_window": getattr(model, "train_window", None)}  # fmt: skip
+            digest = push_live_player_champion(engine, model, info)
+            typer.echo(f"state: live player champion {model.version} pushed ({digest[:12]}) "
                        f"to {target.value}")  # fmt: skip
 
 
